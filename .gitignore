@@ -19,3 +19,6 @@ CMakeCache.txt
 cmake_install.cmake
 install_manifest.txt
 Testing/
+packaging/conan/test_package/build/
+packaging/conan/test_package/CMakeUserPresets.json
+dist/
