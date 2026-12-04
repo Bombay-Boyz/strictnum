@@ -29,7 +29,7 @@ run. Each CI job sets its allow-list explicitly:
 
 | Job | Allowed skips | Why |
 |---|---|---|
-| unix-native, Linux x64 and arm64 | `fuzz-delegated` (+ `32bit` on arm64) | fuzzing has a dedicated job; no 32-bit user space on arm64 |
+| unix-native, Linux x64 and arm64 | `fuzz-delegated`, `32bit` | fuzzing has a dedicated job; 32-bit execution has its own `linux-32-bit` job, so these runners install no multilib |
 | unix-native, macOS | `fuzz-delegated`, `gcc-analyzer`, `32bit` | Apple Clang has no GCC analyzer; no 32-bit user space |
 | linux-32-bit | `fuzz-delegated` | everything else must run |
 | compiler-matrix (older/newer compilers) | `fuzz-delegated`, `32bit`, `gcc-analyzer` where the compiler lacks it | per-compiler, listed in the workflow |

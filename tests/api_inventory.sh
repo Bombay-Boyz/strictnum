@@ -11,6 +11,10 @@
 # default configuration (64-bit API available) with the C compiler's
 # preprocessor.
 set -eu
+# Byte-order collation: sort(1) output must not depend on the user's locale
+# (macOS and Linux order identifiers differently otherwise).
+LC_ALL=C
+export LC_ALL
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 CC=${CC:-cc}
 INVENTORY="$ROOT/docs/api-inventory.txt"
@@ -32,7 +36,7 @@ printf '#include "strictnum.h"\n' >"$WORK/t.c"
     echo '[functions]'
     # Function definitions: "static ... sn_name(params)" up to the closing paren.
     tr '\n' ' ' <"$WORK/pre.txt" |
-        sed 's/;/;\n/g; s/}/}\n/g' |
+        tr ';' '\n' | tr '}' '\n' |
         sed -n 's/^.*[ *]\(sn_[a-z0-9_]*\)[ ]*(\([^)]*\)).*{.*$/\1(\2)/p' |
         sed 's/  */ /g; s/ ,/,/g; s/( /(/; s/ )/)/' | sort
     echo '[types]'
@@ -42,8 +46,8 @@ printf '#include "strictnum.h"\n' >"$WORK/t.c"
         tr ',' '\n' | sed 's/^ *//; s/ *$//; s/  */ /g' | sed '/^$/d'
     echo
     echo '[macros defined by the header]'
-    sed -n 's/^#define \(STRICTNUM_[A-Z0-9_]*\|SN_[A-Z0-9_]*\) \(.*\)$/\1 \2/p' "$WORK/macros.txt" |
-        sed 's/ [0-9]*$//' | grep -v '^STRICTNUM_H$' | sort
+    grep -E '^#define (STRICTNUM_|SN_)[A-Za-z0-9_]* ' "$WORK/macros.txt" |
+        sed -E 's/^#define ([A-Za-z0-9_]*) .*$/\1/' | grep -v '^STRICTNUM_H$' | sort
     echo '[configuration macros (defined by the user before inclusion)]'
     echo 'STRICTNUM_NO_STDINT'
     echo 'STRICTNUM_USE_LONG_LONG'

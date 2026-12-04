@@ -32,7 +32,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, arch: x64, allow: 'fuzz-delegated' }
+          - { os: ubuntu-24.04, arch: x64, allow: 'fuzz-delegated 32bit' }
           - { os: ubuntu-24.04-arm, arch: arm64, allow: 'fuzz-delegated 32bit' }
           - { os: macos-15-intel, arch: x86_64, allow: 'fuzz-delegated gcc-analyzer 32bit' }
           - { os: macos-15, arch: arm64, allow: 'fuzz-delegated gcc-analyzer 32bit' }
@@ -111,7 +111,7 @@ jobs:
           # mode; these toolchains are installed without multilib.
           - { cc: gcc-9, cxx: g++-9, pkgs: 'gcc-9 g++-9', allow: 'fuzz-delegated 32bit cxx23 gcc-analyzer' }
           - { cc: gcc-14, cxx: g++-14, pkgs: 'gcc-14 g++-14', allow: 'fuzz-delegated 32bit' }
-          - { cc: clang-15, cxx: clang++-15, pkgs: 'clang-15', allow: 'fuzz-delegated gcc-analyzer' }
+          - { cc: clang-15, cxx: clang++-15, pkgs: 'clang-15', allow: 'fuzz-delegated gcc-analyzer 32bit' }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Install compiler and tools
