@@ -19,6 +19,9 @@ ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 CC=${CC:-cc}
 INVENTORY="$ROOT/docs/api-inventory.txt"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/strictnum-api.XXXXXX")
+# Canonical path: macOS TMPDIR ends in '/' and sits behind a symlink, which
+# would otherwise give paths containing '//' that CMake normalises away.
+WORK=$(CDPATH='' cd -- "$WORK" && pwd -P)
 # shellcheck disable=SC2317 # invoked indirectly through trap
 cleanup() { rm -rf "$WORK"; }
 trap cleanup EXIT

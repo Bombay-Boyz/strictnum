@@ -32,6 +32,9 @@ if ! command -v pkg-config >/dev/null 2>&1; then
 fi
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/strictnum-install.XXXXXX")
+# Canonical path: macOS TMPDIR ends in '/' and sits behind a symlink, which
+# would otherwise give paths containing '//' that CMake normalises away.
+WORK=$(CDPATH='' cd -- "$WORK" && pwd -P)
 # shellcheck disable=SC2317 # invoked indirectly through trap
 cleanup() { rm -rf "$WORK"; }
 trap cleanup EXIT
