@@ -93,7 +93,24 @@ find_package(strictnum 1 CONFIG REQUIRED)
 target_link_libraries(my_application PRIVATE strictnum::strictnum)
 ```
 
-CMake 3.15 or newer is required for the package configuration.
+CMake 3.15 or newer is required for the package configuration (the minimum is
+verified in CI with CMake 3.15.7).
+
+To use it without installing anything, vendor or fetch the source:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(strictnum
+    GIT_REPOSITORY https://github.com/Bombay-Boyz/strictnum.git
+    GIT_TAG        v1.0.1)
+FetchContent_MakeAvailable(strictnum)
+target_link_libraries(my_application PRIVATE strictnum::strictnum)
+```
+
+`add_subdirectory()` works the same way. When embedded, strictnum's tests and
+install rules default to OFF. See [`docs/integration.md`](docs/integration.md)
+for the decision guide, the installed layout, relocation guarantees,
+pkg-config, and package-manager status.
 
 To install it locally:
 
@@ -111,6 +128,10 @@ Through the CMake target (`strictnum::strictnum`) or pkg-config
 (`pkg-config --cflags strictnum`), write `#include "strictnum.h"`. If you
 add `-I<prefix>/include` by hand instead, write
 `#include <strictnum/strictnum.h>`.
+
+The installed tree contains no absolute paths: the prefix can be moved,
+copied or staged with `DESTDIR`, and both the CMake package and
+`strictnum.pc` keep working.
 
 ## API
 
@@ -257,24 +278,49 @@ The runner performs:
   is installed;
 - Clang AddressSanitizer/UndefinedBehaviorSanitizer and semantic libFuzzer
   checks when the installed Clang supports them;
-- native x86 32-bit execution when the local compiler and runtime support it.
+- native x86 32-bit execution when the local compiler and runtime support it;
+- language-neutral semantic vectors (6 000+ rows from an independent reference
+  implementation) through every public entry point;
+- an install/relocation matrix and `FetchContent` / `add_subdirectory`
+  integration tests.
 
-Local developer machines may skip unavailable optional facilities. CI has
-separate mandatory Linux 32-bit and libFuzzer jobs; those jobs fail rather
-than silently passing when the required toolchain is unavailable. See
-[`TESTING.md`](TESTING.md) for commands and CI coverage.
+Further gates: `sh tests/run_static_analysis.sh` (strict warning profiles,
+clang-tidy, cppcheck, shellcheck), `sh tests/run_cross.sh` (big-endian runtime
+and embedded compile-only checks) and `sh tests/test_packaging.sh` (Conan and
+vcpkg recipes).
+
+A skipped check is never presented as a pass. Local runs report every skip;
+CI fails a job whose skips are not on its documented allow-list, fails the
+release if any job did not succeed, and attaches per-job evidence (compiler
+versions, targets, stages run, skips) to each release. See
+[`docs/engineering-policy.md`](docs/engineering-policy.md).
+
+### What is and is not verified
+
+[`docs/portability.md`](docs/portability.md) is the exact contract. In short:
+the source is written in the common subset of C89 and C++98 and checked under
+`-std=c89 -pedantic-errors`; it is exercised at run time on Linux (x86-64,
+arm64, 32-bit x86), macOS, Windows (MSVC), and big-endian s390x and PowerPC32;
+and it is compile-checked for AVR (16-bit `int`) and Cortex-M0. It is **not**
+verified on EBCDIC systems, on 8-/16-bit hardware (compile-only), or with
+historical compilers not named there. A green CI run covers only the listed
+configurations.
 
 
-CI status for the current commit is shown by the badge at the top of this
-page; the configured jobs are listed in [`TESTING.md`](TESTING.md). A green
-run covers only those configurations. It does not establish compatibility
-with every compiler, operating system, architecture or C implementation.
+## Documentation
 
-Big-endian, EBCDIC and 8-/16-bit microcontroller targets are not currently
-verified. Local developer machines may skip optional facilities when the
-required toolchain or runtime is unavailable. See [`TESTING.md`](TESTING.md)
-for the test commands and CI coverage.
-
+- [`docs/grammar.md`](docs/grammar.md): the normative grammar and error
+  precedence.
+- [`docs/portability.md`](docs/portability.md): supported platforms and
+  verification status.
+- [`docs/integration.md`](docs/integration.md): how to integrate, installed
+  layout, and package-manager status.
+- [`docs/stability.md`](docs/stability.md): versioning and API policy;
+  [`docs/api-inventory.txt`](docs/api-inventory.txt) is the generated public
+  surface.
+- [`docs/engineering-policy.md`](docs/engineering-policy.md): release gate,
+  fuzzing policy, static analysis and suppressions, caller responsibilities.
+- [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Examples and tutorial
 

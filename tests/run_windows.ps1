@@ -54,6 +54,49 @@ try {
     & $exe
     if ($LASTEXITCODE -ne 0) { throw "MSVC $standard portable C++ suite failed" }
   }
+  # Language-neutral semantic vectors through every public entry point.
+  & cl.exe /nologo /std:c11 /W4 /WX /wd4127 /D_CRT_SECURE_NO_WARNINGS /I. tests\test_vectors.c "/Fe:$build\vectors.exe"
+  if ($LASTEXITCODE -ne 0) { throw 'MSVC vectors compilation failed' }
+  & "$build\vectors.exe" (Join-Path $root 'tests\vectors\strictnum-vectors-v1.csv')
+  if ($LASTEXITCODE -ne 0) { throw 'MSVC vectors failed' }
+
+  # Install, relocation and consumption of the CMake package (NMake generator
+  # so the active vcvars architecture is used). pkg-config is not required
+  # on Windows runners, so only the CMake package is checked here.
+  if (Get-Command cmake.exe -ErrorAction SilentlyContinue) {
+    $prefix = Join-Path $build 'prefix one\inst'
+    & cmake.exe -S $root -B (Join-Path $build 'inst-b') -G 'NMake Makefiles' "-DCMAKE_INSTALL_PREFIX=$prefix" -DSTRICTNUM_BUILD_TESTS=OFF | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'CMake install-tree configure failed' }
+    & cmake.exe --build (Join-Path $build 'inst-b') | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'CMake install-tree build failed' }
+    & cmake.exe --install (Join-Path $build 'inst-b') | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'CMake install failed' }
+    foreach ($rel in @('include\strictnum\strictnum.h', 'share\cmake\strictnum\strictnumConfig.cmake', 'share\pkgconfig\strictnum.pc')) {
+      if (-not (Test-Path (Join-Path $prefix $rel))) { throw "installed tree is missing $rel" }
+    }
+    # Relocate: move the prefix, then require that nothing in it names a
+    # build-machine path and that a consumer still finds it.
+    $moved = Join-Path $build 'moved prefix\relocated'
+    New-Item -ItemType Directory -Path (Split-Path $moved) | Out-Null
+    Move-Item $prefix $moved
+    foreach ($bad in @($root, (Join-Path $build 'inst-b'), $prefix)) {
+      $hit = Get-ChildItem -Recurse -File $moved | Select-String -SimpleMatch -Pattern $bad
+      if ($hit) { throw "installed files leak the path $bad" }
+    }
+    $consumerSrc = Join-Path $build 'consumer-src'
+    Copy-Item -Recurse (Join-Path $root 'tests\cmake_consumer') $consumerSrc
+    & cmake.exe -S $consumerSrc -B (Join-Path $build 'consumer') -G 'NMake Makefiles' -DSTRICTNUM_CONSUMER_MODE=package "-DCMAKE_PREFIX_PATH=$moved" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'find_package consumer configure failed after relocation' }
+    & cmake.exe --build (Join-Path $build 'consumer') | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'find_package consumer build failed after relocation' }
+    Push-Location (Join-Path $build 'consumer')
+    & ctest.exe --output-on-failure
+    $ctestExit = $LASTEXITCODE
+    Pop-Location
+    if ($ctestExit -ne 0) { throw 'find_package consumer tests failed after relocation' }
+  } else {
+    Write-Host 'SKIP[cmake]: cmake.exe not found; install/relocation test not run'
+  }
 } finally {
   Pop-Location
   Remove-Item -Recurse -Force $build -ErrorAction SilentlyContinue

@@ -1,8 +1,15 @@
 #!/bin/sh
 # Local verification driver. CI requires 32-bit and sanitizer checks; fuzzing has a dedicated job.
+#
+# Skips are never silent passes: every skipped capability is recorded with a
+# tag in a ledger and listed in the final summary. With STRICT_SKIPS=1 any skip
+# whose tag is not in ALLOW_SKIPS (space separated) fails the run. CI sets both
+# per job so a toolchain that quietly disappears fails the job instead of
+# turning into a "pass". STRICTNUM_LEDGER=<file> keeps the ledger for evidence.
 set -eu
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 BUILD=$(mktemp -d "${TMPDIR:-/tmp}/strictnum-tests.XXXXXX")
+# shellcheck disable=SC2317 # invoked indirectly through trap
 cleanup() { rm -rf "$BUILD"; }
 trap cleanup EXIT
 trap 'exit 129' HUP
@@ -11,12 +18,31 @@ trap 'exit 143' TERM
 CC=${CC:-cc}
 CXX=${CXX:-c++}
 FUZZ_RUNS=${FUZZ_RUNS:-100000}
+FUZZ_SEED=${FUZZ_SEED:-1}
+STRICTNUM_LEDGER=${STRICTNUM_LEDGER:-$BUILD/ledger}
+export STRICTNUM_LEDGER CC CXX
+: >"$STRICTNUM_LEDGER"
 
 run() { echo "+ $*"; "$@"; }
+stage() { echo "== $* =="; echo "STAGE $*" >>"$STRICTNUM_LEDGER"; }
+# skip <tag> <reason...>: record and report a skipped capability.
+skip() { tag=$1; shift; echo "SKIP[$tag]: $*"; echo "SKIP $tag $*" >>"$STRICTNUM_LEDGER"; }
+# run_optional <tag> <command...>: exit status 77 means "skipped".
+run_optional() {
+    ro_tag=$1; shift
+    echo "+ $*"
+    ro_rc=0
+    "$@" || ro_rc=$?
+    case $ro_rc in
+        0) ;;
+        77) skip "$ro_tag" "$* (not runnable here)" ;;
+        *) exit "$ro_rc" ;;
+    esac
+}
 echo "== Project: strictnum / strictnum.h =="
 echo "== Host: $(uname -s 2>/dev/null || echo unknown) / $(uname -m 2>/dev/null || echo unknown) =="
 
-echo '== Strict C99 differential/property suite =='
+stage 'Strict C99 differential/property suite'
 run "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -Werror -I"$ROOT" "$ROOT/tests/test_strictnum.c" -o "$BUILD/test_strictnum"
 run "$BUILD/test_strictnum"
 
@@ -24,31 +50,31 @@ cat > "$BUILD/analyzer_probe.c" <<'C'
 int main(void) { return 0; }
 C
 if "$CC" -std=c99 -fanalyzer -Werror "$BUILD/analyzer_probe.c" -o "$BUILD/analyzer_probe" >/dev/null 2>&1; then
-    echo '== GCC -fanalyzer =='
+    stage 'GCC -fanalyzer'
     run "$CC" -std=c99 -O1 -Wall -Wextra -Wpedantic -Werror -fanalyzer -I"$ROOT" "$ROOT/tests/test_strictnum.c" -o "$BUILD/test_gcc_analyzer"
     run "$BUILD/test_gcc_analyzer"
 else
-    echo 'SKIP: compiler does not provide GCC -fanalyzer'
+    skip gcc-analyzer 'compiler does not provide GCC -fanalyzer'
 fi
 
-echo '== C99 differential suite with optional 64-bit API disabled =='
+stage 'C99 differential suite with optional 64-bit API disabled'
 run "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -Werror -DSTRICTNUM_NO_64 -I"$ROOT" "$ROOT/tests/test_strictnum.c" -o "$BUILD/test_c99_no64"
 run "$BUILD/test_c99_no64"
 run "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -Werror -DSTRICTNUM_NO_STDINT -DSTRICTNUM_NO_64 -I"$ROOT" "$ROOT/tests/test_strictnum.c" -o "$BUILD/test_c99_no_stdint_no64"
 run "$BUILD/test_c99_no_stdint_no64"
 
-echo '== C89 fallback, 32-bit APIs only =='
+stage 'C89 fallback, 32-bit APIs only'
 run "$CC" -std=c89 -pedantic-errors -Wall -Wextra -Werror -DSTRICTNUM_NO_STDINT -DSTRICTNUM_NO_64 -I"$ROOT" "$ROOT/tests/test_portable.c" -o "$BUILD/test_c89_no64"
 run "$BUILD/test_c89_no64"
-echo '== Forced non-ASCII letter-table fallback =='
+stage 'Forced non-ASCII letter-table fallback'
 run "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -Werror -DSTRICTNUM_TEST_FORCE_NONASCII_DIGITS -I"$ROOT" "$ROOT/tests/test_portable.c" -o "$BUILD/test_digit_fallback"
 run "$BUILD/test_digit_fallback"
 
-echo '== C89 compiler-extension path with long long =='
+stage 'C89 compiler-extension path with long long'
 run "$CC" -std=c89 -Wall -Wextra -Wpedantic -Werror -Wno-long-long -DSTRICTNUM_NO_STDINT -DSTRICTNUM_USE_LONG_LONG -I"$ROOT" "$ROOT/tests/test_portable.c" -o "$BUILD/test_c89_ll"
 run "$BUILD/test_c89_ll"
 
-echo '== C89 native-long 64-bit fallback (when long is exactly 64-bit) =='
+stage 'C89 native-long 64-bit fallback (when long is exactly 64-bit)'
 cat > "$BUILD/probe_long64.c" <<'C'
 #include "strictnum.h"
 #ifndef SN_HAVE_64
@@ -60,10 +86,10 @@ if "$CC" -std=c89 -pedantic-errors -DSTRICTNUM_NO_STDINT -I"$ROOT" "$BUILD/probe
     run "$CC" -std=c89 -pedantic-errors -Wall -Wextra -Werror -DSTRICTNUM_NO_STDINT -I"$ROOT" "$ROOT/tests/test_portable.c" -o "$BUILD/test_c89_long64"
     run "$BUILD/test_c89_long64"
 else
-    echo 'SKIP: target does not provide a verified 64-bit long type'
+    skip long64-c89 'target does not provide a verified 64-bit long type'
 fi
 
-echo '== C11, C17 and C23 header smoke tests =='
+stage 'C11, C17 and C23 header smoke tests'
 cat > "$BUILD/probe.c" <<'C'
 int main(void) { return 0; }
 C
@@ -84,10 +110,10 @@ elif "$CC" -std=c2x "$BUILD/probe.c" -o "$BUILD/probe_c2x" >/dev/null 2>&1; then
     run "$CC" -std=c2x -Wall -Wextra -Wpedantic -Werror -I"$ROOT" "$BUILD/smoke.c" -o "$BUILD/c2x"
     run "$BUILD/c2x"
 else
-    echo 'SKIP: neither -std=c23 nor -std=c2x is supported by this compiler'
+    skip c23 'neither -std=c23 nor -std=c2x is supported by this compiler'
 fi
 
-echo '== C++98/11/14/17/20/23 full portable suite =='
+stage 'C++98/11/14/17/20/23 full portable suite'
 cat > "$BUILD/smoke.cpp" <<'CPP'
 #include "strictnum.h"
 int main() { sn_i32 v = 0; return sn_parse_i32_z("42", &v) == SN_OK && v == 42 ? 0 : 1; }
@@ -96,24 +122,24 @@ for standard in c++98 c++11 c++14 c++17; do
     run "$CXX" "-std=$standard" -O2 -Wall -Wextra -Werror -I"$ROOT" -x c++ "$ROOT/tests/test_portable.c" -o "$BUILD/portable_$standard"
     run "$BUILD/portable_$standard"
 done
-echo '== C++ reserved-identifier diagnostics =='
+stage 'C++ reserved-identifier diagnostics'
 if command -v clang++ >/dev/null 2>&1; then
     run clang++ -std=c++98 -Wall -Wextra -Wreserved-identifier -Werror -I"$ROOT" -x c++ "$ROOT/tests/test_header_namespace.c" -o "$BUILD/cxx_reserved"
     run "$BUILD/cxx_reserved"
 else
-    echo 'SKIP: clang++ unavailable; reserved-identifier diagnostic not run'
+    skip clang-reserved 'clang++ unavailable; reserved-identifier diagnostic not run'
 fi
 
-echo '== Header namespace and multi-translation-unit integration =='
+stage 'Header namespace and multi-translation-unit integration'
 run "$CC" -std=c89 -pedantic-errors -Wall -Wextra -Werror -I"$ROOT" "$ROOT/tests/test_header_namespace.c" -o "$BUILD/header_namespace_c"
 run "$BUILD/header_namespace_c"
 run "$CC" -std=c99 -Wall -Wextra -Werror -DSTRICTNUM_NO_64 -I"$ROOT" "$ROOT/tests/test_header_namespace.c" -o "$BUILD/header_namespace_no64"
 run "$BUILD/header_namespace_no64"
-echo '== C++ public-header strict cast warnings =='
+stage 'C++ public-header strict cast warnings'
 run "$CXX" -std=c++98 -Wall -Wextra -Wold-style-cast -Werror -I"$ROOT" -x c++ "$ROOT/tests/test_header_namespace.c" -o "$BUILD/cxx_old_cast"
 run "$BUILD/cxx_old_cast"
 if command -v clang >/dev/null 2>&1; then
-    echo '== Clang unused-attribute regression =='
+    stage 'Clang unused-attribute regression'
     run clang -std=c99 -Wall -Wextra -Wused-but-marked-unused -Werror -I"$ROOT" "$ROOT/tests/test_header_namespace.c" -o "$BUILD/clang_unused_attribute"
     run "$BUILD/clang_unused_attribute"
 fi
@@ -122,12 +148,12 @@ run "$BUILD/multi_tu_c"
 run "$CXX" -std=c++98 -Wall -Wextra -Werror -I"$ROOT" -x c++ "$ROOT/tests/multi_tu/first.c" "$ROOT/tests/multi_tu/second.c" "$ROOT/tests/multi_tu/main.c" -o "$BUILD/multi_tu_cpp"
 run "$BUILD/multi_tu_cpp"
 
-echo '== C++98 fallback configurations =='
+stage 'C++98 fallback configurations'
 run "$CXX" -std=c++98 -pedantic-errors -Wall -Wextra -Werror -DSTRICTNUM_NO_STDINT -DSTRICTNUM_NO_64 -I"$ROOT" -x c++ "$ROOT/tests/test_portable.c" -o "$BUILD/portable_cpp98_no64"
 run "$BUILD/portable_cpp98_no64"
 run "$CXX" -std=c++98 -Wall -Wextra -Wpedantic -Werror -Wno-long-long -DSTRICTNUM_NO_STDINT -DSTRICTNUM_USE_LONG_LONG -I"$ROOT" -x c++ "$ROOT/tests/test_portable.c" -o "$BUILD/portable_cpp98_ll"
 run "$BUILD/portable_cpp98_ll"
-echo '== C++98 native-long 64-bit fallback (when long is exactly 64-bit) =='
+stage 'C++98 native-long 64-bit fallback (when long is exactly 64-bit)'
 cat > "$BUILD/probe_cpp98_long64.cpp" <<'CPP'
 #include "strictnum.h"
 #ifndef SN_HAVE_64
@@ -140,12 +166,11 @@ if "$CXX" -std=c++98 -pedantic-errors -DSTRICTNUM_NO_STDINT -I"$ROOT" "$BUILD/pr
     run "$CXX" -std=c++98 -pedantic-errors -Wall -Wextra -Werror -DSTRICTNUM_NO_STDINT -I"$ROOT" -x c++ "$ROOT/tests/test_portable.c" -o "$BUILD/portable_cpp98_long64"
     run "$BUILD/portable_cpp98_long64"
 else
-    echo 'SKIP: target does not provide a verified 64-bit long type in C++98 mode'
+    skip long64-cpp98 'target does not provide a verified 64-bit long type in C++98 mode'
 fi
 for pair in 'c++20 c++2a' 'c++23 c++2b'; do
-    set -- $pair
-    final=$1
-    draft=$2
+    final=${pair%% *}
+    draft=${pair##* }
     printf 'int main() { return 0; }\n' > "$BUILD/probe.cpp"
     if "$CXX" "-std=$final" "$BUILD/probe.cpp" -o "$BUILD/probe_$final" >/dev/null 2>&1; then
         echo "  TEST: full portable suite ($final)"
@@ -156,22 +181,44 @@ for pair in 'c++20 c++2a' 'c++23 c++2b'; do
         run "$CXX" "-std=$draft" -O2 -Wall -Wextra -Werror -I"$ROOT" -x c++ "$ROOT/tests/test_portable.c" -o "$BUILD/portable_$draft"
         run "$BUILD/portable_$draft"
     elif [ "$final" = c++20 ]; then
-        echo 'SKIP: C++20 and its draft mode unavailable locally; CI must verify on a current compiler'
+        skip cxx20 'C++20 and its draft mode unavailable locally; CI must verify on a current compiler'
     else
-        echo 'SKIP: C++23 and its draft mode unavailable locally; CI must verify on a current compiler'
+        skip cxx23 'C++23 and its draft mode unavailable locally; CI must verify on a current compiler'
     fi
 done
 
-echo '== Documentation examples =='
+stage 'Documentation examples'
 run sh "$ROOT/tests/check_docs.sh"
-echo '== Release metadata consistency =='
+stage 'Release metadata consistency'
 run sh "$ROOT/tests/check_release_metadata.sh"
 
-echo '== Example compile and runtime tests =='
+stage 'Example compile and runtime tests'
 run sh "$ROOT/tests/test_examples.sh"
 
+stage 'Language-neutral semantic vectors (all entry points, all configurations)'
+VECTORS="$ROOT/tests/vectors/strictnum-vectors-v1.csv"
+run "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -Werror -I"$ROOT" "$ROOT/tests/test_vectors.c" -o "$BUILD/test_vectors"
+run "$BUILD/test_vectors" "$VECTORS"
+run "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -Werror -DSTRICTNUM_NO_64 -I"$ROOT" "$ROOT/tests/test_vectors.c" -o "$BUILD/test_vectors_no64"
+run "$BUILD/test_vectors_no64" "$VECTORS"
+run "$CC" -std=c89 -pedantic-errors -Wall -Wextra -Werror -DSTRICTNUM_NO_STDINT -DSTRICTNUM_NO_64 -I"$ROOT" "$ROOT/tests/test_vectors.c" -o "$BUILD/test_vectors_c89"
+run "$BUILD/test_vectors_c89" "$VECTORS"
+run "$CC" -std=c89 -Wall -Wextra -Wpedantic -Werror -Wno-long-long -DSTRICTNUM_NO_STDINT -DSTRICTNUM_USE_LONG_LONG -I"$ROOT" "$ROOT/tests/test_vectors.c" -o "$BUILD/test_vectors_ll"
+run "$BUILD/test_vectors_ll" "$VECTORS"
+if command -v python3 >/dev/null 2>&1; then
+    run python3 "$ROOT/tests/vectors/gen_vectors.py" --check
+else
+    skip python 'python3 not installed; vector file freshness not checked'
+fi
+
+stage 'Public API inventory matches docs/api-inventory.txt'
+run sh "$ROOT/tests/api_inventory.sh" --check
+
+stage 'Unsupported platforms fail at compile time with a precise message'
+run_optional unsupported sh "$ROOT/tests/test_unsupported.sh"
+
 if command -v cmake >/dev/null 2>&1; then
-    echo '== CMake install/export consumer test =='
+    stage 'CMake install/export consumer test'
     run cmake -S "$ROOT" -B "$BUILD/cmake-build" -DCMAKE_INSTALL_PREFIX="$BUILD/cmake-install"
     run cmake --build "$BUILD/cmake-build" --parallel
     run ctest --test-dir "$BUILD/cmake-build" --output-on-failure
@@ -194,6 +241,8 @@ if command -v cmake >/dev/null 2>&1; then
         pc_cflags=$(PKG_CONFIG_PATH="$(dirname "$pc_file")" pkg-config --cflags strictnum)
         # shellcheck disable=SC2086
         run "$CC" -std=c99 -Wall -Wextra -Werror $pc_cflags -c "$ROOT/tests/cmake_consumer/main.c" -o "$BUILD/pc_consumer.o"
+    else
+        skip pkgconfig 'pkg-config not installed'
     fi
     version_file=$(find "$BUILD/cmake-install" -name strictnumConfigVersion.cmake -print -quit)
     if [ -z "$version_file" ] || grep -F 'CMAKE_SIZEOF_VOID_P' "$version_file" >/dev/null; then
@@ -216,17 +265,23 @@ if command -v cmake >/dev/null 2>&1; then
     run cmake --build "$BUILD/cmake-subproject" --parallel
     run "$BUILD/cmake-subproject/subproject_consumer"
 else
-    echo 'SKIP: CMake is not installed; package integration smoke test unavailable'
+    skip cmake 'CMake is not installed; package integration smoke test unavailable'
 fi
+stage 'Install, relocation and platform-path matrix'
+run_optional cmake sh "$ROOT/tests/test_install.sh"
+stage 'Source embedding: FetchContent and add_subdirectory'
+run_optional cmake sh "$ROOT/tests/test_cmake_integration.sh"
 
 if command -v clang >/dev/null 2>&1; then
     cat > "$BUILD/sanitizer_probe.c" <<'C'
 int main(void) { return 0; }
 C
     if clang -std=c99 -fsanitize=address,undefined "$BUILD/sanitizer_probe.c" -o "$BUILD/sanitizer_probe" >/dev/null 2>&1 && "$BUILD/sanitizer_probe" >/dev/null 2>&1; then
-        echo '== Clang C99 + ASan/UBSan =='
+        stage 'Clang C99 + ASan/UBSan'
         run clang -std=c99 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I"$ROOT" "$ROOT/tests/test_strictnum.c" -o "$BUILD/test_clang_san"
         run "$BUILD/test_clang_san"
+        run clang -std=c99 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I"$ROOT" "$ROOT/tests/test_vectors.c" -o "$BUILD/test_vectors_san"
+        run "$BUILD/test_vectors_san" "$VECTORS"
         # The test PRNG intentionally uses defined unsigned modulo arithmetic.
         # Keep signed overflow, invalid shifts, divide-by-zero and conversion
         # diagnostics enabled while suppressing those two intentional cases.
@@ -236,16 +291,16 @@ C
         echo 'ERROR: Clang ASan/UBSan runtime unavailable (REQUIRE_SANITIZERS=1)' >&2
         exit 1
     else
-        echo 'SKIP: Clang ASan/UBSan runtime unavailable in this environment'
+        skip sanitizers 'Clang ASan/UBSan runtime unavailable in this environment'
     fi
-    echo '== Clang static analyzer (core tests and examples) =='
+    stage 'Clang static analyzer (core tests and examples)'
     for source in "$ROOT/tests/test_header_namespace.c" "$ROOT/examples/kv.c" "$ROOT/examples/max_lines.c" "$ROOT/examples/port.c"; do
         name=${source##*/}
         name=${name%.c}
         run clang --analyze -std=c99 -Wall -Wextra -Wpedantic -Werror -I"$ROOT" -o "$BUILD/analyzer_$name.plist" "$source"
     done
     if [ "${RUN_FUZZER:-1}" = 0 ]; then
-        echo 'SKIP: semantic fuzzing is run in the dedicated CI job (RUN_FUZZER=0)'
+        skip fuzz-delegated 'semantic fuzzing is run in the dedicated CI job (RUN_FUZZER=0)'
     else
     cat > "$BUILD/fuzzer_probe.c" <<'C'
 #include <stddef.h>
@@ -259,12 +314,12 @@ C
         if [ -d "$ROOT/tests/fuzz_corpus" ]; then
             cp -R "$ROOT/tests/fuzz_corpus/." "$BUILD/fuzz_corpus/"
         fi
-        run "$BUILD/fuzz_strictnum" -verbosity=0 -max_len=256 -runs="$FUZZ_RUNS" -rss_limit_mb=512 -timeout=5 "$BUILD/fuzz_corpus"
+        run "$BUILD/fuzz_strictnum" -verbosity=0 -seed="$FUZZ_SEED" -max_len=256 -runs="$FUZZ_RUNS" -rss_limit_mb=512 -timeout=5 "$BUILD/fuzz_corpus"
     elif [ "${REQUIRE_FUZZER:-0}" = 1 ]; then
         echo 'ERROR: libFuzzer runtime unavailable (REQUIRE_FUZZER=1)' >&2
         exit 1
     else
-        echo 'SKIP: this Clang build does not provide libFuzzer'
+        skip fuzzer 'this Clang build does not provide libFuzzer'
     fi
     fi
 else
@@ -276,11 +331,23 @@ else
         echo 'ERROR: Clang is required for ASan/UBSan (REQUIRE_SANITIZERS=1)' >&2
         exit 1
     fi
-    echo 'SKIP: Clang not installed; sanitizer/fuzzer run unavailable'
+    skip clang 'Clang not installed; sanitizer/fuzzer run unavailable'
 fi
 
-if "$CC" -m32 -std=c99 "$BUILD/probe.c" -o "$BUILD/probe_32" >/dev/null 2>&1 && "$BUILD/probe_32" >/dev/null 2>&1; then
-    echo '== Native x86 32-bit execution =='
+# The probe includes every standard header the tests use, so a half-installed
+# 32-bit toolchain (compiler present, system headers missing) is reported as
+# unavailable instead of failing later inside the real tests.
+cat > "$BUILD/probe32.c" <<'C'
+#include <errno.h>
+#include <limits.h>
+#include <locale.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+int main(void) { return 0; }
+C
+if "$CC" -m32 -std=c99 "$BUILD/probe32.c" -o "$BUILD/probe_32" >/dev/null 2>&1 && "$BUILD/probe_32" >/dev/null 2>&1; then
+    stage 'Native x86 32-bit execution'
     run "$CC" -m32 -std=c99 -O2 -Wall -Wextra -Wpedantic -Werror -I"$ROOT" "$ROOT/tests/test_strictnum.c" -o "$BUILD/test_32"
     run "$BUILD/test_32"
     run "$CC" -m32 -std=c99 -O2 -Wall -Wextra -Wpedantic -Werror -DSTRICTNUM_NO_64 -I"$ROOT" "$ROOT/tests/test_strictnum.c" -o "$BUILD/test_32_no64"
@@ -291,7 +358,16 @@ elif [ "${REQUIRE_32BIT:-0}" = 1 ]; then
     echo 'ERROR: 32-bit compiler/runtime unavailable (REQUIRE_32BIT=1)' >&2
     exit 1
 else
-    echo 'SKIP: 32-bit toolchain/runtime unavailable; CI must verify this target'
+    skip 32bit '32-bit toolchain/runtime unavailable; CI must verify this target'
 fi
 
+stage 'Skipped checks (a skip is not a pass)'
+if grep '^SKIP ' "$STRICTNUM_LEDGER"; then :; else echo '(none)'; fi
+if [ "${STRICT_SKIPS:-0}" = 1 ]; then
+    unexpected=$(awk -v allow=" ${ALLOW_SKIPS:-} " '$1 == "SKIP" && index(allow, " " $2 " ") == 0 { print $2 }' "$STRICTNUM_LEDGER" | sort -u | tr '\n' ' ')
+    if [ -n "$unexpected" ]; then
+        echo "ERROR: unexpected skipped checks: ${unexpected}(STRICT_SKIPS=1; allowed: ${ALLOW_SKIPS:-none})" >&2
+        exit 1
+    fi
+fi
 echo '== PASS: all available local checks completed =='

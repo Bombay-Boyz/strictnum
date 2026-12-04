@@ -1,9 +1,10 @@
 #!/bin/sh
 # Compile and exercise shipped examples, including hostile input boundaries.
 set -eu
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 CC=${CC:-cc}
 BUILD=$(mktemp -d "${TMPDIR:-/tmp}/strictnum-examples.XXXXXX")
+# shellcheck disable=SC2317 # invoked indirectly through trap
 cleanup() { rm -rf "$BUILD"; }
 trap cleanup EXIT
 trap 'exit 129' HUP

@@ -7,6 +7,7 @@
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/strictnum-docs.XXXXXX")
+# shellcheck disable=SC2317 # invoked indirectly through trap
 cleanup() { rm -rf "$tmp"; }
 trap cleanup EXIT
 trap 'exit 129' HUP
@@ -18,7 +19,7 @@ CXX=${CXX:-c++}
 fail=0
 count=0
 
-for doc in "$root/README.md" "$root/TUTORIAL.md"; do
+for doc in "$root/README.md" "$root/TUTORIAL.md" "$root"/docs/*.md; do
     [ -f "$doc" ] || continue
     base=$(basename "$doc" .md)
     # Split into one file per fenced block: <base>_<n>.c or .cpp
@@ -28,6 +29,21 @@ for doc in "$root/README.md" "$root/TUTORIAL.md"; do
         /^```/     { inb = 0; next }
         inb        { print > out }
     ' "$doc"
+done
+
+# Relative Markdown links must resolve to existing files.
+for doc in "$root"/*.md "$root"/docs/*.md "$root"/tests/vectors/README.md "$root"/packaging/README.md; do
+    [ -f "$doc" ] || continue
+    dir=$(dirname "$doc")
+    # Extract (target) from [text](target), drop anchors, skip URLs and mailto.
+    sed -n 's/.*\](\([^)]*\)).*/\1/p' "$doc" | sed 's/#.*$//' |
+        grep -v -e '^$' -e '^[a-z][a-z0-9+.-]*:' >"$tmp/links" || true
+    while IFS= read -r target; do
+        if [ ! -e "$dir/$target" ]; then
+            echo "FAIL: broken link in ${doc#"$root"/}: $target"
+            fail=1
+        fi
+    done <"$tmp/links"
 done
 
 for f in "$tmp"/*.c; do
