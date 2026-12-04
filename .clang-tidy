@@ -1,0 +1,32 @@
+# clang-tidy configuration for strictnum. Run through tests/run_static_analysis.sh,
+# which treats every remaining finding as an error.
+#
+# Every disabled check below carries a rationale; see "Suppressions" in
+# docs/engineering-policy.md for the policy (rationale, scope, owner, review).
+#
+#   bugprone-easily-swappable-parameters
+#       Fires on internal strictnum_detail_* helpers whose argument order is
+#       fixed by their single caller pattern. Public entry points have a
+#       documented order and tests/vectors exercise every one. Owner: maintainers.
+#   bugprone-macro-parentheses
+#       The SN_DETAIL_DEFINE_Z_WRAPPERS arguments are a type name and a token
+#       pasted into identifiers; neither can be parenthesized. Owner: maintainers.
+#   cert-err33-c
+#       Flags ignored printf/fprintf results in the example programs, where a
+#       failed diagnostic write has no meaningful recovery. Library code does
+#       not call any such function.
+Checks: >
+  -*,
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  misc-*,
+  performance-*,
+  portability-*,
+  readability-misleading-indentation,
+  readability-non-const-parameter,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-macro-parentheses,
+  -cert-err33-c
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*strictnum\.h$'

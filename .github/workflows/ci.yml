@@ -7,12 +7,22 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Never cancel a release-tag run; cancel superseded branch/PR runs.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: read
+
+# Every action is pinned to a full commit SHA.
+#   actions/checkout          v4.2.2
+#   actions/upload-artifact   v4.6.2
+#   actions/download-artifact v4.3.0
+#
+# Skips are never silent passes: each job that runs tests/run_all.sh sets
+# STRICT_SKIPS=1 and an explicit ALLOW_SKIPS list (see docs/engineering-policy.md).
+# Each job uploads an evidence file that the release job bundles.
 
 jobs:
   unix-native:
@@ -22,22 +32,41 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, arch: x64 }
-          - { os: ubuntu-24.04-arm, arch: arm64 }
-          - { os: macos-15-intel, arch: x86_64 }
-          - { os: macos-15, arch: arm64 }
+          - { os: ubuntu-24.04, arch: x64, allow: 'fuzz-delegated 32bit' }
+          - { os: ubuntu-24.04-arm, arch: arm64, allow: 'fuzz-delegated 32bit' }
+          - { os: macos-15-intel, arch: x86_64, allow: 'fuzz-delegated gcc-analyzer 32bit' }
+          - { os: macos-15, arch: arm64, allow: 'fuzz-delegated gcc-analyzer 32bit' }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - name: Install Clang on Linux
+      - name: Install tools on Linux
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y clang libclang-rt-18-dev
+        run: sudo apt-get update && sudo apt-get install -y clang libclang-rt-18-dev pkg-config python3 cmake
+      - name: Install tools on macOS
+        if: runner.os == 'macOS'
+        run: brew list pkgconf >/dev/null 2>&1 || brew install pkgconf
       - name: Run native test matrix
         shell: bash
         env:
           REQUIRE_SANITIZERS: '1'
           RUN_FUZZER: '0'
+          STRICT_SKIPS: '1'
+          ALLOW_SKIPS: ${{ matrix.allow }}
+          STRICTNUM_LEDGER: ${{ runner.temp }}/ledger.txt
         run: sh tests/run_all.sh
+      - name: Collect evidence
+        if: always()
+        shell: bash
+        env:
+          STRICTNUM_LEDGER: ${{ runner.temp }}/ledger.txt
+          STRICT_SKIPS: '1'
+          ALLOW_SKIPS: ${{ matrix.allow }}
+        run: sh tests/collect_evidence.sh "unix-native ${{ matrix.os }}" "$STRICTNUM_LEDGER" > "${{ runner.temp }}/evidence.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: evidence-unix-${{ matrix.os }}
+          path: ${{ runner.temp }}/evidence.txt
 
   linux-32-bit:
     name: Linux ILP32 / x86 32-bit
@@ -45,14 +74,120 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # NOTE: gcc-multilib conflicts with the cross compilers installed by the
+      # cross-targets job, so these must never share a runner.
       - name: Install multilib toolchain
-        run: sudo apt-get update && sudo apt-get install -y gcc-multilib libc6-dev-i386
+        run: sudo apt-get update && sudo apt-get install -y gcc-multilib libc6-dev-i386 clang libclang-rt-18-dev pkg-config python3 cmake
       - name: Run complete suite with mandatory 32-bit execution
         shell: bash
         env:
           REQUIRE_32BIT: '1'
+          REQUIRE_SANITIZERS: '1'
           RUN_FUZZER: '0'
+          STRICT_SKIPS: '1'
+          ALLOW_SKIPS: 'fuzz-delegated'
+          STRICTNUM_LEDGER: ${{ runner.temp }}/ledger.txt
         run: sh tests/run_all.sh
+      - name: Collect evidence
+        if: always()
+        env:
+          STRICTNUM_LEDGER: ${{ runner.temp }}/ledger.txt
+        run: sh tests/collect_evidence.sh linux-32-bit "$STRICTNUM_LEDGER" > "${{ runner.temp }}/evidence.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: evidence-linux-32-bit
+          path: ${{ runner.temp }}/evidence.txt
+
+  compiler-matrix:
+    name: ${{ matrix.cc }} (compiler diversity)
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Allow-lists were measured: gcc-9 has no -fanalyzer and no C++23
+          # mode; these toolchains are installed without multilib.
+          - { cc: gcc-9, cxx: g++-9, pkgs: 'gcc-9 g++-9', allow: 'fuzz-delegated 32bit cxx23 gcc-analyzer' }
+          - { cc: gcc-14, cxx: g++-14, pkgs: 'gcc-14 g++-14', allow: 'fuzz-delegated 32bit' }
+          - { cc: clang-15, cxx: clang++-15, pkgs: 'clang-15', allow: 'fuzz-delegated gcc-analyzer 32bit' }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install compiler and tools
+        run: sudo apt-get update && sudo apt-get install -y ${{ matrix.pkgs }} clang libclang-rt-18-dev pkg-config python3 cmake
+      - name: Run suite with ${{ matrix.cc }}
+        shell: bash
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+          REQUIRE_SANITIZERS: '1'
+          RUN_FUZZER: '0'
+          STRICT_SKIPS: '1'
+          ALLOW_SKIPS: ${{ matrix.allow }}
+          STRICTNUM_LEDGER: ${{ runner.temp }}/ledger.txt
+        run: sh tests/run_all.sh
+      - name: Collect evidence
+        if: always()
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+          STRICTNUM_LEDGER: ${{ runner.temp }}/ledger.txt
+        run: sh tests/collect_evidence.sh "compiler-matrix ${{ matrix.cc }}" "$STRICTNUM_LEDGER" > "${{ runner.temp }}/evidence.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: evidence-compiler-${{ matrix.cc }}
+          path: ${{ runner.temp }}/evidence.txt
+
+  tinycc:
+    name: TinyCC (independent compiler front end)
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - run: sudo apt-get update && sudo apt-get install -y tcc
+      - name: Build and run strict, portable and vector suites with tcc
+        run: |
+          tcc -version
+          tcc -Wall -Werror -I. tests/test_strictnum.c -o "$RUNNER_TEMP/t_strict" && "$RUNNER_TEMP/t_strict"
+          tcc -Wall -Werror -I. tests/test_portable.c -o "$RUNNER_TEMP/t_portable" && "$RUNNER_TEMP/t_portable"
+          tcc -Wall -Werror -I. tests/test_vectors.c -o "$RUNNER_TEMP/t_vectors"
+          "$RUNNER_TEMP/t_vectors" tests/vectors/strictnum-vectors-v1.csv
+
+  cross-targets:
+    name: Big-endian runtime + embedded compile-only
+    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # No gcc-multilib here: it conflicts with these cross compilers.
+      - name: Install cross toolchains and qemu-user
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user \
+            gcc-s390x-linux-gnu libc6-dev-s390x-cross \
+            gcc-powerpc-linux-gnu libc6-dev-powerpc-cross \
+            gcc-avr avr-libc \
+            gcc-arm-none-eabi libnewlib-arm-none-eabi
+      - name: Run cross-target checks (every target mandatory)
+        env:
+          REQUIRE_CROSS: '1'
+          STRICTNUM_LEDGER: ${{ runner.temp }}/ledger.txt
+        run: |
+          : > "$STRICTNUM_LEDGER"
+          sh tests/run_cross.sh
+      - name: Collect evidence
+        if: always()
+        env:
+          STRICTNUM_LEDGER: ${{ runner.temp }}/ledger.txt
+          REQUIRE_CROSS: '1'
+        run: sh tests/collect_evidence.sh cross-targets "$STRICTNUM_LEDGER" > "${{ runner.temp }}/evidence.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: evidence-cross-targets
+          path: ${{ runner.temp }}/evidence.txt
 
   windows-msvc:
     name: Windows MSVC / ${{ matrix.arch }}
@@ -74,9 +209,57 @@ jobs:
           $arch = '${{ matrix.arch }}'
           cmd.exe /c "call `"$vcvars`" $arch && powershell -ExecutionPolicy Bypass -File tests\run_windows.ps1"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Record evidence
+        if: always()
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -property installationPath
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvarsall.bat'
+          $banner = cmd.exe /c "call `"$vcvars`" ${{ matrix.arch }} >nul && cl.exe 2>&1" | Select-Object -First 1
+          @(
+            "strictnum release evidence",
+            "job            windows-msvc ${{ matrix.arch }}",
+            "commit         $env:GITHUB_SHA",
+            "ref            $env:GITHUB_REF",
+            "run            $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID",
+            "date (UTC)     $((Get-Date).ToUniversalTime().ToString('s'))Z",
+            "visual studio  $vs",
+            "cl             $banner",
+            "stages         tests/run_windows.ps1 (C11 strict, portable, namespace, multi-TU, examples, C++14/17/20, vectors, install/relocation)"
+          ) | Set-Content -Path "$env:RUNNER_TEMP\evidence.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: evidence-windows-msvc-${{ matrix.arch }}
+          path: ${{ runner.temp }}/evidence.txt
 
-  linux-semantic-fuzz:
-    name: Linux / mandatory semantic fuzzing
+  cmake-minimum:
+    name: CMake 3.15.7 (declared minimum)
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install CMake 3.15.7 with checksum verification
+        run: |
+          sudo apt-get update && sudo apt-get install -y pkg-config gcc-multilib libc6-dev-i386
+          curl -fsSL -o "$RUNNER_TEMP/cmake.tgz" https://github.com/Kitware/CMake/releases/download/v3.15.7/cmake-3.15.7-Linux-x86_64.tar.gz
+          echo "8456a10ac2fd0dc97d13aa4753431a232cf32aecb0976541f7bf867a3f90ec57  $RUNNER_TEMP/cmake.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/cmake.tgz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/cmake-3.15.7-Linux-x86_64/bin" >> "$GITHUB_PATH"
+      - name: Configure, build, test, install and consume with the minimum CMake
+        env:
+          REQUIRE_32BIT: '1'
+        run: |
+          cmake --version | head -n 1 | grep -q 'version 3\.15\.7'
+          cmake -S . -B build
+          cmake --build build
+          (cd build && ctest --output-on-failure)
+          sh tests/test_install.sh
+          sh tests/test_cmake_integration.sh
+
+  semantic-fuzz:
+    name: Linux / mandatory semantic fuzzing (seeded)
     timeout-minutes: 20
     runs-on: ubuntu-24.04
     steps:
@@ -90,24 +273,120 @@ jobs:
           -fno-omit-frame-pointer tests/fuzz_strictnum.c -o fuzz_strictnum
       - name: Prepare seed corpus
         run: |
-          mkdir -p "$RUNNER_TEMP/strictnum-fuzz-corpus"
+          mkdir -p "$RUNNER_TEMP/strictnum-fuzz-corpus" "$RUNNER_TEMP/fuzz-artifacts"
           cp -R tests/fuzz_corpus/. "$RUNNER_TEMP/strictnum-fuzz-corpus/"
-      - name: Run mandatory semantic fuzz campaign
-        run: ./fuzz_strictnum -verbosity=0 -max_len=256 -runs=250000 "$RUNNER_TEMP/strictnum-fuzz-corpus"
+      # Fixed seed: the same commit reproduces the same campaign.
+      - name: Run mandatory semantic fuzz campaign (seed 1, 250000 executions)
+        run: >-
+          ./fuzz_strictnum -verbosity=0 -seed=1 -max_len=256 -runs=250000
+          -artifact_prefix="$RUNNER_TEMP/fuzz-artifacts/"
+          "$RUNNER_TEMP/strictnum-fuzz-corpus"
+      - name: Record evidence
+        if: always()
+        run: sh tests/collect_evidence.sh "semantic-fuzz seed=1 runs=250000" > "${{ runner.temp }}/evidence.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: evidence-semantic-fuzz
+          path: |
+            ${{ runner.temp }}/evidence.txt
+            ${{ runner.temp }}/fuzz-artifacts/
+
+  static-analysis:
+    name: Static analysis and strict warning profiles
+    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install analyzers
+        run: sudo apt-get update && sudo apt-get install -y clang clang-tidy cppcheck shellcheck gcc g++ python3
+      - name: Run all gates (any finding or missing tool fails)
+        env:
+          STRICT_ANALYSIS: '1'
+        run: sh tests/run_static_analysis.sh
+      - name: Public API inventory is current
+        run: sh tests/api_inventory.sh --check
+      - name: Semantic vectors are current
+        run: python3 tests/vectors/gen_vectors.py --check
+
+  packaging:
+    name: Conan and vcpkg recipes
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install Conan 2
+        run: |
+          python3 -m pip install --user conan==2.34.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/conan" profile detect --force
+      - name: Fetch and bootstrap a pinned vcpkg
+        run: |
+          mkdir "$RUNNER_TEMP/vcpkg" && cd "$RUNNER_TEMP/vcpkg"
+          git init -q
+          git fetch -q --depth 1 https://github.com/microsoft/vcpkg ba33ef1a2fb3c6519e819cd767bb8fd1677f1323
+          git checkout -q FETCH_HEAD
+          ./bootstrap-vcpkg.sh -disableMetrics
+      - name: Build and consume both recipes
+        env:
+          VCPKG_ROOT: ${{ runner.temp }}/vcpkg
+          REQUIRE_PACKAGING: '1'
+          VCPKG_DISABLE_METRICS: '1'
+        run: sh tests/test_packaging.sh
+
+  # Fails (rather than silently skipping) the release if any job above did not
+  # succeed. Runs on tags only.
+  release-gate:
+    name: Release gate (all jobs must have succeeded)
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') }}
+    needs:
+      - unix-native
+      - linux-32-bit
+      - compiler-matrix
+      - tinycc
+      - cross-targets
+      - windows-msvc
+      - cmake-minimum
+      - semantic-fuzz
+      - static-analysis
+      - packaging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every needed job to have succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          bad = {name: job["result"] for name, job in needs.items() if job["result"] != "success"}
+          for name, job in sorted(needs.items()):
+              print("%-18s %s" % (name, job["result"]))
+          if bad:
+              sys.exit("release blocked: not successful: %s" % bad)
+          PY
 
   release:
     name: Publish GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [unix-native, linux-32-bit, windows-msvc, linux-semantic-fuzz]
+    needs: [release-gate]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+      - name: Tagged commit must be on main
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+            { echo "tag $GITHUB_REF_NAME is not on main; refusing to release" >&2; exit 1; }
       - name: Check tag matches the header version and release metadata
         run: |
-          sh tests/check_release_metadata.sh
+          STRICTNUM_RELEASE=1 sh tests/check_release_metadata.sh
           major=$(sed -n 's/^#define STRICTNUM_VERSION_MAJOR[[:space:]]*//p' strictnum.h)
           minor=$(sed -n 's/^#define STRICTNUM_VERSION_MINOR[[:space:]]*//p' strictnum.h)
           patch=$(sed -n 's/^#define STRICTNUM_VERSION_PATCH[[:space:]]*//p' strictnum.h)
@@ -116,11 +395,33 @@ jobs:
             exit 1
           fi
           echo "VERSION=${major}.${minor}.${patch}" >> "$GITHUB_ENV"
+      - name: Build release assets (tarball, header, LICENSE, SHA256SUMS)
+        run: sh tests/make_release_assets.sh "$GITHUB_REF_NAME" dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: evidence-*
+          path: evidence
+      - name: Bundle evidence and extract release notes
+        run: |
+          {
+            echo "strictnum $VERSION release evidence ($GITHUB_REF_NAME, $GITHUB_SHA)"
+            echo "This file records what ran on the tagged commit. A skipped check is listed, never counted as a pass."
+            find evidence -type f -name 'evidence.txt' | sort | while IFS= read -r f; do
+              echo
+              echo "################ $f"
+              cat "$f"
+            done
+          } > "dist/release-evidence-$VERSION.txt"
+          (cd dist && sha256sum "release-evidence-$VERSION.txt" >> SHA256SUMS)
+          awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > dist/notes.md
+          if [ ! -s dist/notes.md ]; then echo "no changelog notes for $VERSION" >&2; exit 1; fi
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" strictnum.h LICENSE \
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/strictnum-$VERSION.tar.gz" dist/strictnum.h dist/LICENSE dist/SHA256SUMS \
+            "dist/release-evidence-$VERSION.txt" \
             --title "strictnum $VERSION" \
-            --generate-notes \
+            --notes-file dist/notes.md \
             --verify-tag

@@ -43,26 +43,63 @@ target_include_directories(strictnum INTERFACE
 )
 
 if(STRICTNUM_INSTALL)
+    # The CMake package is architecture independent (header only), so it goes
+    # under DATADIR, not LIBDIR: on Debian/Ubuntu multiarch systems LIBDIR is
+    # an architecture-specific directory (for example lib/x86_64-linux-gnu),
+    # and a -m32 consumer would not find a package installed there.
+    set(_strictnum_cmake_dir "${CMAKE_INSTALL_DATADIR}/cmake/strictnum")
+
     install(TARGETS strictnum EXPORT strictnumTargets)
     # One installed copy, in a namespaced directory. Both `#include
     # "strictnum.h"` (through the CMake target or pkg-config) and
     # `#include <strictnum/strictnum.h>` (with the prefix include directory
     # on the search path) work.
     install(FILES strictnum.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/strictnum")
+
+    # Relocatable pkg-config file: express the prefix and the include
+    # directory as paths relative to the installed .pc file and to the prefix,
+    # so the file stays correct when the prefix is moved, copied, or staged
+    # with DESTDIR. file(RELATIVE_PATH) works on the full paths, so this also
+    # holds when GNUInstallDirs values are overridden to absolute paths.
+    file(RELATIVE_PATH _strictnum_pc_to_prefix
+        "${CMAKE_INSTALL_FULL_DATADIR}/pkgconfig" "${CMAKE_INSTALL_PREFIX}")
+    file(RELATIVE_PATH _strictnum_prefix_to_include
+        "${CMAKE_INSTALL_PREFIX}" "${CMAKE_INSTALL_FULL_INCLUDEDIR}")
+    string(REGEX REPLACE "/+$" "" _strictnum_pc_to_prefix "${_strictnum_pc_to_prefix}")
+    string(REGEX REPLACE "/+$" "" _strictnum_prefix_to_include "${_strictnum_prefix_to_include}")
+    if(_strictnum_pc_to_prefix STREQUAL "")
+        set(_strictnum_pc_to_prefix ".")
+    endif()
+    if(_strictnum_prefix_to_include STREQUAL "")
+        set(_strictnum_prefix_to_include ".")
+    endif()
+    if(IS_ABSOLUTE "${_strictnum_pc_to_prefix}" OR
+       IS_ABSOLUTE "${_strictnum_prefix_to_include}")
+        # No relative path exists (for example, a different drive on
+        # Windows). Fall back to absolute paths and say so.
+        message(WARNING "strictnum: install directories share no common root; "
+                        "strictnum.pc will not be relocatable")
+        set(STRICTNUM_PC_PREFIX "${CMAKE_INSTALL_PREFIX}")
+        set(STRICTNUM_PC_INCLUDEDIR "${CMAKE_INSTALL_FULL_INCLUDEDIR}")
+    else()
+        set(STRICTNUM_PC_PREFIX "\${pcfiledir}/${_strictnum_pc_to_prefix}")
+        set(STRICTNUM_PC_INCLUDEDIR "\${prefix}/${_strictnum_prefix_to_include}")
+    endif()
     configure_file(
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/strictnum.pc.in"
         "${CMAKE_CURRENT_BINARY_DIR}/strictnum.pc" @ONLY)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/strictnum.pc"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/pkgconfig")
+
     install(EXPORT strictnumTargets
         FILE strictnumTargets.cmake
         NAMESPACE strictnum::
-        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/strictnum"
+        DESTINATION "${_strictnum_cmake_dir}"
     )
     configure_package_config_file(
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/strictnumConfig.cmake.in"
         "${CMAKE_CURRENT_BINARY_DIR}/strictnumConfig.cmake"
-        INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/strictnum"
+        INSTALL_DESTINATION "${_strictnum_cmake_dir}"
     )
     write_basic_package_version_file(
         "${CMAKE_CURRENT_BINARY_DIR}/strictnumConfigVersion.cmake"
@@ -73,7 +110,7 @@ if(STRICTNUM_INSTALL)
     install(FILES
         "${CMAKE_CURRENT_BINARY_DIR}/strictnumConfig.cmake"
         "${CMAKE_CURRENT_BINARY_DIR}/strictnumConfigVersion.cmake"
-        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/strictnum"
+        DESTINATION "${_strictnum_cmake_dir}"
     )
 endif()
 

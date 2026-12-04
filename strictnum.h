@@ -25,12 +25,22 @@
  *     the syntax error is reported ("99999999999999999999x" -> SN_ERR_SYNTAX).
  *
  * PORTABILITY
- *   Written in the common subset of C89 and C++98; also valid C99/C11/C17/
- *   C23 and C++11..C++23. Uses <stddef.h> and <limits.h>, plus <stdint.h>
- *   when available. Does not depend on signed bitwise representation,
- *   the size of `long`, or ASCII letter ordering. Fallback signed types
- *   must provide the exact numeric ranges required by the fixed-width API.
- *   Signed result construction does not perform signed overflow.
+ *   The source is written in the common subset of C89 and C++98 and is
+ *   also valid C99/C11/C17/C23 and C++11..C++23. "Subset" describes the
+ *   language features used; it is NOT a claim that every historical compiler
+ *   or toolchain is supported. The supported and tested configurations are
+ *   listed in docs/portability.md; anything not listed there is unverified.
+ *   Uses <stddef.h> and <limits.h>, plus <stdint.h> when available. Does not
+ *   depend on signed bitwise representation, the size of `long`, byte order,
+ *   or ASCII letter ordering. Signed result construction does not perform
+ *   signed overflow.
+ *
+ *   Requirements (violations are compile-time errors, never silent):
+ *     - CHAR_BIT == 8;
+ *     - exact-width 8-, 16- and 32-bit integer types (from <stdint.h> or
+ *       derived from <limits.h>); fallback signed types must provide the
+ *       exact numeric ranges required by the fixed-width API.
+ *   The 64-bit API is optional; see SN_HAVE_64 below.
  *
  * CONFIGURATION (define before including)
  *   STRICTNUM_NO_STDINT       Do not use <stdint.h>; derive the fixed-width
@@ -57,6 +67,13 @@
 #define STRICTNUM_VERSION_MAJOR 1
 #define STRICTNUM_VERSION_MINOR 0
 #define STRICTNUM_VERSION_PATCH 1
+
+/* Supported-platform contract: the parser reads `char` bytes and requires
+ * exact 8-bit types. Fail with a precise message rather than a confusing
+ * downstream error on a platform where that cannot hold. */
+#if CHAR_BIT != 8
+#  error "strictnum: requires CHAR_BIT == 8 (see docs/portability.md)"
+#endif
 
 /* ------------------------------------------------------------------------
  * Compiler glue
@@ -238,21 +255,45 @@ typedef enum sn_status {
  */
 
 /* Human-readable, static, never-NULL description of a status code. */
+/* An if-chain rather than a switch: no strict-warning profile objects to it
+ * (-Wswitch-default and clang's -Wcovered-switch-default contradict each
+ * other for a switch), and any out-of-range value maps to the last line. */
 SN_DETAIL_FN const char *sn_status_string(sn_status st)
 {
-    switch (st) {
-    case SN_OK:         return "ok";
-    case SN_ERR_EMPTY:  return "empty input";
-    case SN_ERR_SYNTAX: return "not a valid number";
-    case SN_ERR_RANGE:  return "number out of range";
-    case SN_ERR_ARG:    return "invalid argument";
-    }
+    if (st == SN_OK)         return "ok";
+    if (st == SN_ERR_EMPTY)  return "empty input";
+    if (st == SN_ERR_SYNTAX) return "not a valid number";
+    if (st == SN_ERR_RANGE)  return "number out of range";
+    if (st == SN_ERR_ARG)    return "invalid argument";
     return "unknown status";
 }
 
 /* ------------------------------------------------------------------------
  * Implementation (internal; names starting with strictnum_detail_ are not API)
  * --------------------------------------------------------------------- */
+
+/* Clang's opt-in -Wunsafe-buffer-usage flags every raw pointer index. A
+ * pointer+length API necessarily indexes its input, and every access below is
+ * bounded by the caller-supplied length. The suppression is scoped to this
+ * header's implementation and restored at the end of the file. */
+#if defined(__clang__) && defined(__has_warning)
+#  if __has_warning("-Wunsafe-buffer-usage")
+#    define SN_DETAIL_CLANG_UBU 1
+#    pragma clang diagnostic push
+#    pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
+#  endif
+#endif
+
+/* GCC's -Wuseless-cast (C++ only) flags the generic casts below where the source and
+ * target types happen to coincide in a given integer model (for example,
+ * strictnum_detail_umax and sn_u32 without the 64-bit API). The casts keep the
+ * code correct in every configuration, so the warning is silenced here only. */
+#if defined(__cplusplus) && defined(__GNUC__) && !defined(__clang__) && \
+    (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 8))
+#  define SN_DETAIL_GCC_UC 1
+#  pragma GCC diagnostic push
+#  pragma GCC diagnostic ignored "-Wuseless-cast"
+#endif
 
 /* Value of digit character c (0..35), or -1. Digits '0'..'9' are guaranteed
  * contiguous by the C standard. Letters are only contiguous in ASCII-like
@@ -281,13 +322,12 @@ SN_DETAIL_FN int strictnum_detail_digit(unsigned c)
 #endif
 }
 
-/* Validate public arguments once. The private length pointer is always the
- * address of a public entry point's local copy. A null data pointer is
- * permitted only for an empty explicit-length slice. */
-SN_DETAIL_FN sn_status strictnum_detail_prep(const char *s, size_t *n, unsigned base, const void *out)
+/* Validate public arguments once. A null data pointer is permitted only for
+ * an empty explicit-length slice. */
+SN_DETAIL_FN sn_status strictnum_detail_prep(const char *s, size_t n, unsigned base, const void *out)
 {
     if (out == NULL || base < 2u || base > 36u ||
-        (s == NULL && *n != 0u))
+        (s == NULL && n != 0u))
         return SN_ERR_ARG;
     return SN_OK;
 }
@@ -366,7 +406,7 @@ SN_DETAIL_FN sn_status sn_parse_i8_base(const char *s, size_t n, unsigned base, 
 {
     strictnum_detail_umax m = 0; int neg = 0;
     sn_status st;
-    st = strictnum_detail_prep(s, &n, base, out);
+    st = strictnum_detail_prep(s, n, base, out);
     if (st != SN_OK) return st;
     st = strictnum_detail_scan_signed(s, n, base, SN_DETAIL_I8_MAX, &m, &neg);
     if (st != SN_OK) return st;
@@ -378,7 +418,7 @@ SN_DETAIL_FN sn_status sn_parse_i16_base(const char *s, size_t n, unsigned base,
 {
     strictnum_detail_umax m = 0; int neg = 0;
     sn_status st;
-    st = strictnum_detail_prep(s, &n, base, out);
+    st = strictnum_detail_prep(s, n, base, out);
     if (st != SN_OK) return st;
     st = strictnum_detail_scan_signed(s, n, base, SN_DETAIL_I16_MAX, &m, &neg);
     if (st != SN_OK) return st;
@@ -390,7 +430,7 @@ SN_DETAIL_FN sn_status sn_parse_i32_base(const char *s, size_t n, unsigned base,
 {
     strictnum_detail_umax m = 0; int neg = 0;
     sn_status st;
-    st = strictnum_detail_prep(s, &n, base, out);
+    st = strictnum_detail_prep(s, n, base, out);
     if (st != SN_OK) return st;
     st = strictnum_detail_scan_signed(s, n, base, SN_DETAIL_I32_MAX, &m, &neg);
     if (st != SN_OK) return st;
@@ -403,7 +443,7 @@ SN_DETAIL_FN sn_status sn_parse_i64_base(const char *s, size_t n, unsigned base,
 {
     strictnum_detail_umax m = 0; int neg = 0;
     sn_status st;
-    st = strictnum_detail_prep(s, &n, base, out);
+    st = strictnum_detail_prep(s, n, base, out);
     if (st != SN_OK) return st;
     st = strictnum_detail_scan_signed(s, n, base, SN_DETAIL_I64_MAX, &m, &neg);
     if (st != SN_OK) return st;
@@ -418,7 +458,7 @@ SN_DETAIL_FN sn_status sn_parse_u8_base(const char *s, size_t n, unsigned base, 
 {
     strictnum_detail_umax m = 0;
     sn_status st;
-    st = strictnum_detail_prep(s, &n, base, out);
+    st = strictnum_detail_prep(s, n, base, out);
     if (st != SN_OK) return st;
     st = strictnum_detail_scan(s, n, base, SN_DETAIL_U8_MAX, &m);
     if (st != SN_OK) return st;
@@ -430,7 +470,7 @@ SN_DETAIL_FN sn_status sn_parse_u16_base(const char *s, size_t n, unsigned base,
 {
     strictnum_detail_umax m = 0;
     sn_status st;
-    st = strictnum_detail_prep(s, &n, base, out);
+    st = strictnum_detail_prep(s, n, base, out);
     if (st != SN_OK) return st;
     st = strictnum_detail_scan(s, n, base, SN_DETAIL_U16_MAX, &m);
     if (st != SN_OK) return st;
@@ -442,7 +482,7 @@ SN_DETAIL_FN sn_status sn_parse_u32_base(const char *s, size_t n, unsigned base,
 {
     strictnum_detail_umax m = 0;
     sn_status st;
-    st = strictnum_detail_prep(s, &n, base, out);
+    st = strictnum_detail_prep(s, n, base, out);
     if (st != SN_OK) return st;
     st = strictnum_detail_scan(s, n, base, SN_DETAIL_U32_MAX, &m);
     if (st != SN_OK) return st;
@@ -455,7 +495,7 @@ SN_DETAIL_FN sn_status sn_parse_u64_base(const char *s, size_t n, unsigned base,
 {
     strictnum_detail_umax m = 0;
     sn_status st;
-    st = strictnum_detail_prep(s, &n, base, out);
+    st = strictnum_detail_prep(s, n, base, out);
     if (st != SN_OK) return st;
     st = strictnum_detail_scan(s, n, base, SN_DETAIL_U64_MAX, &m);
     if (st != SN_OK) return st;
@@ -496,6 +536,15 @@ SN_DETAIL_DEFINE_Z_WRAPPERS(i64, sn_i64)
 SN_DETAIL_DEFINE_Z_WRAPPERS(u64, sn_u64)
 #endif
 #undef SN_DETAIL_DEFINE_Z_WRAPPERS
+
+#ifdef SN_DETAIL_CLANG_UBU
+#  pragma clang diagnostic pop
+#  undef SN_DETAIL_CLANG_UBU
+#endif
+#ifdef SN_DETAIL_GCC_UC
+#  pragma GCC diagnostic pop
+#  undef SN_DETAIL_GCC_UC
+#endif
 
 /* Do not leak implementation-only macros into the including translation
  * unit. Public configuration and feature macros intentionally remain. */

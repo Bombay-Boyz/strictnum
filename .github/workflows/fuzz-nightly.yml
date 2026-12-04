@@ -1,0 +1,63 @@
+name: strictnum nightly fuzzing
+
+# A longer, time-boxed libFuzzer campaign that complements the seeded
+# per-commit run in ci.yml. The seed is derived from the date and printed in
+# the log, so any finding is reproducible. Policy: docs/engineering-policy.md.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: 'Campaign length in minutes'
+        required: false
+        default: '30'
+      seed:
+        description: 'Fixed seed (default: derived from the date)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: Nightly semantic fuzzing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install Clang with libFuzzer
+        run: sudo apt-get update && sudo apt-get install -y clang libclang-rt-18-dev
+      - name: Build harness (warnings as errors, ASan + UBSan)
+        run: >-
+          clang -std=c99 -O1 -g -Wall -Wextra -Wpedantic -Werror
+          -fsanitize=fuzzer,address,undefined
+          -fno-omit-frame-pointer tests/fuzz_strictnum.c -o fuzz_strictnum
+      - name: Run time-boxed campaign
+        env:
+          INPUT_MINUTES: ${{ github.event.inputs.minutes }}
+          INPUT_SEED: ${{ github.event.inputs.seed }}
+        run: |
+          minutes=${INPUT_MINUTES:-30}
+          seed=${INPUT_SEED:-$(date -u +%Y%m%d)}
+          echo "seed=$seed minutes=$minutes commit=$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/corpus" "$RUNNER_TEMP/artifacts"
+          cp -R tests/fuzz_corpus/. "$RUNNER_TEMP/corpus/"
+          {
+            echo "nightly fuzz: seed=$seed minutes=$minutes commit=$GITHUB_SHA"
+            echo "reproduce:    ./fuzz_strictnum -seed=$seed -max_total_time=$((minutes * 60)) -max_len=256 <seed corpus>"
+          } > "$RUNNER_TEMP/artifacts/campaign.txt"
+          ./fuzz_strictnum -verbosity=1 -seed="$seed" -max_len=256 \
+            -max_total_time=$((minutes * 60)) -rss_limit_mb=1024 \
+            -artifact_prefix="$RUNNER_TEMP/artifacts/" "$RUNNER_TEMP/corpus"
+      # The grown corpus and any crash reproducer are kept for triage.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: nightly-fuzz-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/artifacts/
+            ${{ runner.temp }}/corpus/
+          retention-days: 30

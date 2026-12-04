@@ -18,7 +18,15 @@ standards, documentation compilation, example runtime tests, and available
 Clang sanitizer/fuzzer checks. It also attempts native x86 32-bit execution.
 
 Optional local facilities may be skipped when the compiler/runtime is absent.
-To require them locally:
+Every skip is recorded with a tag and listed at the end of the run. To fail on
+unexpected skips (as CI does), set `STRICT_SKIPS=1` and list the tolerated tags
+in `ALLOW_SKIPS`:
+
+```sh
+STRICT_SKIPS=1 ALLOW_SKIPS="fuzz-delegated" RUN_FUZZER=0 sh tests/run_all.sh
+```
+
+To require specific facilities locally:
 
 ```sh
 REQUIRE_FUZZER=1 sh tests/run_all.sh
@@ -76,20 +84,49 @@ Keep minimized crashing or mismatching inputs as regression corpus entries
 and convert important discoveries into deterministic tests.
 
 
+## Additional test programs
+
+| Command | What it checks |
+|---|---|
+| `sh tests/run_static_analysis.sh` | GCC/Clang strict warning profiles, clang-tidy, cppcheck, shellcheck. `STRICT_ANALYSIS=1` makes a missing tool fatal. |
+| `sh tests/test_install.sh` | Install layout, relocation (moved prefix, `DESTDIR`, `--prefix`, space in path, custom include dir), no build-path leaks, pkg-config and CMake consumers, `-m32` consumer. |
+| `sh tests/test_cmake_integration.sh` | `FetchContent` (local and git fetch) and `add_subdirectory`, C and C++. |
+| `sh tests/test_unsupported.sh` | Unsupported integer models fail at compile time with a precise message. |
+| `sh tests/run_cross.sh` | Big-endian runtime under qemu-user; embedded compile-only. `REQUIRE_CROSS=1` makes a missing target fatal. Not combinable with `gcc-multilib` on one machine. |
+| `sh tests/test_packaging.sh` | Conan and vcpkg recipes (set `VCPKG_ROOT`; `REQUIRE_PACKAGING=1`). |
+| `sh tests/api_inventory.sh --check` | The public surface equals `docs/api-inventory.txt`. |
+| `python3 tests/vectors/gen_vectors.py --check` | The vector file equals the oracle's output. |
+| `sh tests/measure_code_size.sh` | Per-translation-unit code size (evidence for [`docs/integration.md`](docs/integration.md)). |
+| `sh tests/collect_evidence.sh <job>` | Environment record used for release evidence. |
+
+CTest and the scripts that call `ctest --test-dir` need CMake 3.20 or newer;
+the library itself needs only 3.15.
+
 ## CI coverage
 
-`.github/workflows/ci.yml` defines the following CI jobs:
+`.github/workflows/ci.yml` defines these jobs (the release job requires every
+one to succeed):
 
-- Linux x86-64 and ARM64;
-- macOS Intel and Apple Silicon;
-- Linux x86 32-bit execution (ILP32);
-- Windows MSVC x64 and x86;
-- a mandatory Linux Clang/libFuzzer campaign.
+- `unix-native`: Linux x86-64 and ARM64, macOS Intel and Apple Silicon;
+- `linux-32-bit`: x86 32-bit execution (ILP32);
+- `compiler-matrix`: GCC 9, GCC 14 and Clang 15 in addition to the defaults;
+- `tinycc`: an independent compiler front end;
+- `cross-targets`: big-endian s390x and PowerPC32 execution under qemu-user,
+  AVR and Cortex-M0 compile-only;
+- `windows-msvc`: MSVC x64 and x86;
+- `cmake-minimum`: CMake 3.15.7;
+- `semantic-fuzz`: seeded Clang/libFuzzer campaign (plus the nightly campaign
+  in `fuzz-nightly.yml`);
+- `static-analysis`: the static analysis gate, API inventory and vector
+  freshness;
+- `packaging`: Conan and vcpkg recipes;
+- `release-gate` and `release`: tags only.
 
 The Windows job uses MSVC's supported C language mode; it does not claim
 strict C89 compiler conformance.
 
-The Unix native jobs require sanitizer execution. The Linux 32-bit job
+All jobs that run `tests/run_all.sh` set `STRICT_SKIPS=1` with an explicit
+allow-list. The Unix native jobs require sanitizer execution. The Linux 32-bit job
 requires actual 32-bit compilation and execution. The dedicated fuzzing
 job requires the Clang libFuzzer runtime and executes a mandatory
 semantic fuzzing campaign.
@@ -98,8 +135,8 @@ A green run verifies only the listed configurations. It does not establish
 compatibility with every compiler, operating system, architecture or C
 implementation. The CI badge in the README shows the current status.
 
-Big-endian, EBCDIC and 8-/16-bit microcontroller targets are not currently
-verified.
+EBCDIC systems and execution on 8-/16-bit microcontrollers are not verified;
+see [`docs/portability.md`](docs/portability.md) for the full matrix.
 
 
 ## Header and integration checks

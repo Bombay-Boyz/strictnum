@@ -1,0 +1,9 @@
+strictnum provides CMake targets:
+
+    find_package(strictnum CONFIG REQUIRED)
+    target_link_libraries(main PRIVATE strictnum::strictnum)
+
+and a relocatable pkg-config file (strictnum.pc). Both include spellings work:
+
+    #include "strictnum.h"
+    #include <strictnum/strictnum.h>
