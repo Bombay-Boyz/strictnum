@@ -39,6 +39,7 @@ sn_i16
 sn_i32
 sn_i64
 sn_i8
+sn_status
 sn_u16
 sn_u32
 sn_u64

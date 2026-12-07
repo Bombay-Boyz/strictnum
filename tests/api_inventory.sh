@@ -43,7 +43,9 @@ printf '#include "strictnum.h"\n' >"$WORK/t.c"
         sed -n 's/^.*[ *]\(sn_[a-z0-9_]*\)[ ]*(\([^)]*\)).*{.*$/\1(\2)/p' |
         sed 's/  */ /g; s/ ,/,/g; s/( /(/; s/ )/)/' | sort
     echo '[types]'
-    sed -n 's/^typedef [^;]* \(sn_[a-z0-9]*\);.*$/\1/p' "$WORK/pre.txt" | sort -u
+    # Join lines first: "typedef enum sn_status { ... } sn_status;" spans several.
+    tr '\n' ' ' <"$WORK/pre.txt" | tr ';' '\n' |
+        sed -n 's/^.*typedef .* \(sn_[a-z0-9_]*\) *$/\1/p' | sort -u
     echo '[enum sn_status]'
     tr '\n' ' ' <"$WORK/pre.txt" | sed -n 's/.*enum sn_status {\([^}]*\)}.*/\1/p' |
         tr ',' '\n' | sed 's/^ *//; s/ *$//; s/  */ /g' | sed '/^$/d'

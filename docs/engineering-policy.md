@@ -20,6 +20,16 @@ commit, in the same workflow run:
 5. Per-job **evidence** (`tests/collect_evidence.sh`) is attached as
    `release-evidence-X.Y.Z.txt`: commit, runner OS, compiler and tool
    versions, target triples, the stages executed and every skipped check.
+6. The release notes state the version, the commit SHA, the evidence file, the
+   checksums and a link to the platform matrix, followed by the curated
+   changelog section.
+
+**The release pipeline is exercised on every pull request.** The
+`release-assets` job runs the release metadata check, builds the assets, and
+assembles the evidence, checksums and notes with `tests/build_release_bundle.sh`
+on every run, not only on tags. A tag therefore adds only the final publish
+step (`gh release create`) to steps that CI has already run. The `release` job
+re-verifies the checksums of the downloaded bundle before publishing.
 
 ### Skips are not passes
 
@@ -92,7 +102,7 @@ scope, (3) an owner, and (4) a review trigger. The complete list:
 
 Owner of all entries: the project maintainers.
 
-## 4. Secure-development checklist and caller responsibilities
+## 4. Secure-development checklist
 
 For contributors changing the header:
 
@@ -102,16 +112,5 @@ For contributors changing the header:
 - [ ] `sh tests/run_all.sh`, `sh tests/run_static_analysis.sh`, and the vectors pass.
 - [ ] Public surface change: `api_inventory.sh --update` and a changelog entry.
 
-For callers (the library cannot check these):
-
-- `s` must point to at least `n` readable bytes (explicit-length functions), or
-  to a NUL-terminated string (`_z` functions). A `NULL` pointer is accepted only
-  as an empty explicit-length slice.
-- Check the returned status before using `*out`; the value is written only on
-  `SN_OK`.
-- `out` must point to a valid object of the matching type.
-- Functions are reentrant and thread-safe (no shared state); concurrent calls
-  must not write the same `out`.
-- Treat all external text as untrusted: bound its length before parsing and
-  prefer the explicit-length functions for data that is not guaranteed to be
-  NUL-terminated.
+Caller responsibilities (what the library cannot check) are in
+[`security.md`](security.md).

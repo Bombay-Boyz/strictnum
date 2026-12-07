@@ -8,6 +8,8 @@ the installed layout has a **Migration** note.
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-06
+
 ### Fixed
 
 - **`strictnum.pc` was not relocatable.** It embedded the configure-time install
@@ -28,6 +30,12 @@ the installed layout has a **Migration** note.
   GCC C++ `-Wuseless-cast` when compiled under strict warning profiles. The
   last two are scoped suppressions documented in
   [`docs/engineering-policy.md`](docs/engineering-policy.md).
+
+- The generated public API inventory omitted the public type `sn_status`
+  (its typedef spans several lines); it is now listed. No code change.
+- Test scripts no longer fail on macOS: temporary directories are canonicalised
+  (macOS `TMPDIR` ends in `/` behind a symlink), and `api_inventory.sh` no
+  longer depends on locale collation or GNU `sed`.
 
 ### Changed
 
@@ -61,6 +69,28 @@ the installed layout has a **Migration** note.
 - Seeded per-commit fuzz campaign and a nightly time-boxed campaign.
 - In-tree Conan 2 recipe and vcpkg overlay port, tested in CI (not yet
   published to the registries).
+- [`docs/API.md`](docs/API.md): reference for every public symbol, enforced by
+  `tests/check_api_docs.sh` (a public symbol missing from the page, or an
+  invented one on it, fails CI).
+- [`docs/migration.md`](docs/migration.md): migrating from `atoi`, `strtol`,
+  `sscanf` and `std::from_chars`. Its example programs are compiled **and run**
+  by `tests/check_docs.sh` on every CI job, so documented claims about other
+  APIs' behaviour are verified.
+- [`docs/security.md`](docs/security.md) (caller responsibilities),
+  [`docs/ecosystem.md`](docs/ecosystem.md) (integration status and owners),
+  [`docs/maintenance.md`](docs/maintenance.md) (supported versions, reporting,
+  release and deprecation policy).
+- Reproducible benchmark harness (`bench/`, `tests/run_benchmark.sh`,
+  [`docs/benchmarks.md`](docs/benchmarks.md)) that first verifies that
+  strictnum, a fully checked `strtol`/`strtoul` and `std::from_chars` agree on
+  every input, then times them. The project makes no performance claim.
+- The release bundle (evidence file, checksums, release notes with version,
+  commit SHA and a link to the platform matrix) is assembled by
+  `tests/build_release_bundle.sh`, which CI runs on every pull request
+  (`release-assets` job), so only the final publish step is first exercised by
+  a real tag.
+- `tests/check_release_metadata.sh` now also verifies the version in
+  `vcpkg.json` and the `GIT_TAG` pins in the documentation.
 
 ## [1.0.1]
 
@@ -69,3 +99,8 @@ See the GitHub release notes for `v1.0.1`.
 ## [1.0.0]
 
 See the GitHub release notes for `v1.0.0`.
+
+[Unreleased]: https://github.com/Bombay-Boyz/strictnum/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/Bombay-Boyz/strictnum/compare/v1.0.1...v1.0.2
+[1.0.1]: https://github.com/Bombay-Boyz/strictnum/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/Bombay-Boyz/strictnum/releases/tag/v1.0.0

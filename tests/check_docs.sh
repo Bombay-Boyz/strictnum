@@ -1,7 +1,15 @@
 #!/bin/sh
-# Extracts every ```c and ```cpp fenced block and compiles each as a
-# translation unit. Complete shipped examples are linked and run separately
-# by tests/test_examples.sh; snippets are not assumed to be standalone apps.
+# Extracts fenced code blocks from the documentation and verifies them.
+#
+#   ```c          snippet: compiled as C99 and as C89 (-pedantic-errors)
+#   ```cpp        snippet: compiled as C++98 and as C++17
+#   ```c run      complete program: compiled as C89 AND RUN; must exit 0
+#   ```cpp17 run  complete C++17 program: compiled AND RUN; must exit 0
+#
+# Programs marked "run" are the examples in docs/migration.md and are
+# self-checking (they exit non-zero if an expectation fails), so a documented
+# claim that stops being true fails documentation CI. Complete shipped
+# examples are linked and run separately by tests/test_examples.sh.
 #
 #   sh tests/check_docs.sh            (run from the repository root)
 set -u
@@ -18,12 +26,15 @@ CC=${CC:-cc}
 CXX=${CXX:-c++}
 fail=0
 count=0
+ran=0
 
 for doc in "$root/README.md" "$root/TUTORIAL.md" "$root"/docs/*.md; do
     [ -f "$doc" ] || continue
     base=$(basename "$doc" .md)
     # Split into one file per fenced block: <base>_<n>.c or .cpp
     awk -v dir="$tmp" -v base="$base" '
+        /^```c run$/     { inb = 1; n++; out = sprintf("%s/%s_%03d.run.c", dir, base, n); next }
+        /^```cpp17 run$/ { inb = 1; n++; out = sprintf("%s/%s_%03d.run.cc17", dir, base, n); next }
         /^```c$/   { inb = 1; ext = "c";   n++; out = sprintf("%s/%s_%03d.%s", dir, base, n, ext); next }
         /^```cpp$/ { inb = 1; ext = "cpp"; n++; out = sprintf("%s/%s_%03d.%s", dir, base, n, ext); next }
         /^```/     { inb = 0; next }
@@ -64,6 +75,17 @@ for f in "$tmp"/*.c; do
         cat "$f.c89.err"
         fail=1
     fi
+    case $f in
+    *.run.c)
+        if ! $CC -std=c89 -pedantic-errors -Wall -Wextra -Wno-unused-function -I"$root" "$f" -o "$f.bin" 2>"$f.link.err"; then
+            echo "FAIL (link): $(basename "$f")"; cat "$f.link.err"; fail=1
+        elif ! "$f.bin" >"$f.out" 2>&1; then
+            echo "FAIL (run): $(basename "$f") exited non-zero"; cat "$f.out"; fail=1
+        else
+            ran=$((ran + 1))
+        fi
+        ;;
+    esac
 done
 for f in "$tmp"/*.cpp; do
     [ -f "$f" ] || continue
@@ -80,8 +102,22 @@ for f in "$tmp"/*.cpp; do
     fi
 done
 
+for f in "$tmp"/*.cc17; do
+    [ -f "$f" ] || continue
+    count=$((count + 1))
+    if ! $CXX -std=c++17 -x c++ -Wall -Wextra -Wno-unused-function -I"$root" "$f" -o "$f.bin" 2>"$f.err"; then
+        echo "FAIL (C++17 run program): $(basename "$f")"; cat "$f.err"; fail=1
+    elif [ -s "$f.err" ]; then
+        echo "WARN (C++17 run program): $(basename "$f")"; cat "$f.err"; fail=1
+    elif ! "$f.bin" >"$f.out" 2>&1; then
+        echo "FAIL (run): $(basename "$f") exited non-zero"; cat "$f.out"; fail=1
+    else
+        ran=$((ran + 1))
+    fi
+done
+
 if [ "$fail" -eq 0 ]; then
-    echo "docs: $count code blocks compiled cleanly"
+    echo "docs: $count code blocks compiled cleanly, $ran example programs ran and passed"
 else
     echo "docs: problems found"
 fi
