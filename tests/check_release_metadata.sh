@@ -20,6 +20,20 @@ if ! grep -q 'STRICTNUM_VERSION_(MAJOR|MINOR|PATCH)' "$ROOT/CMakeLists.txt" ||
     exit 1
 fi
 
+# Every other place that states the version must agree with the header.
+vcpkg_version=$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*$/\1/p' "$ROOT/packaging/vcpkg/ports/strictnum/vcpkg.json")
+if [ "$vcpkg_version" != "$header_version" ]; then
+    echo "release metadata: vcpkg.json version '$vcpkg_version' != header version '$header_version'" >&2
+    exit 1
+fi
+for doc in README.md docs/integration.md; do
+    wrong=$(sed -n 's/^.*GIT_TAG[[:space:]]*v\([0-9][0-9.]*\).*$/\1/p' "$ROOT/$doc" | grep -v "^$header_version$" || true)
+    if [ -n "$wrong" ]; then
+        echo "release metadata: $doc pins GIT_TAG v$wrong but the header version is $header_version" >&2
+        exit 1
+    fi
+done
+
 # A release needs a curated changelog entry. Always require the file and the
 # [Unreleased] section; when STRICTNUM_RELEASE=1 (set by the release workflow)
 # also require a section for exactly this version.
@@ -36,8 +50,13 @@ if [ "${STRICTNUM_RELEASE:-0}" = 1 ] && ! grep -q "^## \[$header_version\]" "$RO
     exit 1
 fi
 
+if [ "${STRICTNUM_RELEASE:-0}" = 1 ] && ! grep -q "^\[$header_version\]: " "$ROOT/CHANGELOG.md"; then
+    echo "release metadata: CHANGELOG.md has no link reference for $header_version" >&2
+    exit 1
+fi
+
 # Documents referenced from the README must exist.
-for doc in docs/portability.md docs/grammar.md docs/stability.md docs/engineering-policy.md docs/integration.md docs/api-inventory.txt; do
+for doc in docs/portability.md docs/grammar.md docs/stability.md docs/engineering-policy.md docs/integration.md docs/api-inventory.txt docs/API.md docs/migration.md docs/security.md docs/benchmarks.md docs/ecosystem.md docs/maintenance.md; do
     if [ ! -f "$ROOT/$doc" ]; then
         echo "release metadata: missing $doc" >&2
         exit 1

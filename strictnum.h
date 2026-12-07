@@ -1,6 +1,6 @@
 /* strictnum.h -- strict, portable integer parsing for C and C++.
  *
- * Version 1.0.1
+ * Version 1.0.2
  * Project: strictnum; public single-header API: strictnum.h.
  *
  * Drop this one file into your project and #include it. No build system,
@@ -66,7 +66,7 @@
 
 #define STRICTNUM_VERSION_MAJOR 1
 #define STRICTNUM_VERSION_MINOR 0
-#define STRICTNUM_VERSION_PATCH 1
+#define STRICTNUM_VERSION_PATCH 2
 
 /* Supported-platform contract: the parser reads `char` bytes and requires
  * exact 8-bit types. Fail with a precise message rather than a confusing

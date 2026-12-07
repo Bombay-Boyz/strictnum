@@ -211,6 +211,12 @@ else
     skip python 'python3 not installed; vector file freshness not checked'
 fi
 
+stage 'API reference documents every public symbol'
+run sh "$ROOT/tests/check_api_docs.sh"
+
+stage 'Benchmark harness builds and implementations agree (no timings kept)'
+run_optional cxx17 sh "$ROOT/tests/run_benchmark.sh" --quick
+
 stage 'Public API inventory matches docs/api-inventory.txt'
 run sh "$ROOT/tests/api_inventory.sh" --check
 

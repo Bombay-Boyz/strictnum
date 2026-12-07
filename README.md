@@ -33,6 +33,10 @@ int main(int argc, char **argv)
 }
 ```
 
+**Before you use it on untrusted input, read
+[what the caller must guarantee](docs/security.md)** (pointer validity, `_z`
+termination, bounding length, validating after parsing).
+
 `strictnum` converts a complete byte sequence to a fixed-width integer, or
 returns a specific error. It is intended for configuration values, protocol
 fields and other inputs where partial conversion and silent wrapping are
@@ -102,7 +106,7 @@ To use it without installing anything, vendor or fetch the source:
 include(FetchContent)
 FetchContent_Declare(strictnum
     GIT_REPOSITORY https://github.com/Bombay-Boyz/strictnum.git
-    GIT_TAG        v1.0.1)
+    GIT_TAG        v1.0.2)
 FetchContent_MakeAvailable(strictnum)
 target_link_libraries(my_application PRIVATE strictnum::strictnum)
 ```
@@ -309,6 +313,11 @@ configurations.
 
 ## Documentation
 
+- [`docs/API.md`](docs/API.md): reference for every public function, type and
+  macro (checked against the header in CI).
+- [`docs/migration.md`](docs/migration.md): moving from `atoi`, `strtol`,
+  `sscanf` and `std::from_chars`, with examples that CI compiles and runs.
+- [`docs/security.md`](docs/security.md): caller responsibilities.
 - [`docs/grammar.md`](docs/grammar.md): the normative grammar and error
   precedence.
 - [`docs/portability.md`](docs/portability.md): supported platforms and
@@ -319,7 +328,13 @@ configurations.
   [`docs/api-inventory.txt`](docs/api-inventory.txt) is the generated public
   surface.
 - [`docs/engineering-policy.md`](docs/engineering-policy.md): release gate,
-  fuzzing policy, static analysis and suppressions, caller responsibilities.
+  fuzzing policy, static analysis and suppressions.
+- [`docs/ecosystem.md`](docs/ecosystem.md): which integrations are maintained,
+  tested or not provided, and who owns them.
+- [`docs/maintenance.md`](docs/maintenance.md): supported versions, how to
+  report problems, release and deprecation policy.
+- [`docs/benchmarks.md`](docs/benchmarks.md): reproducible benchmark method.
+  The project makes no performance claim.
 - [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Examples and tutorial

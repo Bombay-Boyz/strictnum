@@ -98,6 +98,10 @@ and convert important discoveries into deterministic tests.
 | `python3 tests/vectors/gen_vectors.py --check` | The vector file equals the oracle's output. |
 | `sh tests/measure_code_size.sh` | Per-translation-unit code size (evidence for [`docs/integration.md`](docs/integration.md)). |
 | `sh tests/collect_evidence.sh <job>` | Environment record used for release evidence. |
+| `sh tests/check_api_docs.sh` | Every public symbol is documented in `docs/API.md`; no invented symbols. |
+| `sh tests/check_docs.sh` | Documentation code blocks compile; blocks marked `c run` / `cpp17 run` (the migration examples) are compiled **and executed**; relative links resolve. |
+| `sh tests/run_benchmark.sh [--quick]` | Optional benchmark. `--quick` (used by `run_all.sh`) builds it and verifies strictnum, checked `strtol`/`strtoul` and `std::from_chars` agree on every input; no timings are kept. |
+| `sh tests/make_release_assets.sh` and `sh tests/build_release_bundle.sh` | Build the release assets and the evidence/notes/checksum bundle (the same scripts the release uses). |
 
 CTest and the scripts that call `ctest --test-dir` need CMake 3.20 or newer;
 the library itself needs only 3.15.
@@ -120,7 +124,9 @@ one to succeed):
 - `static-analysis`: the static analysis gate, API inventory and vector
   freshness;
 - `packaging`: Conan and vcpkg recipes;
-- `release-gate` and `release`: tags only.
+- `release-assets`: builds the complete release bundle on every run (pull
+  requests included) so the release path is exercised before a tag exists;
+- `release-gate` and `release`: tags only; `release` only publishes.
 
 The Windows job uses MSVC's supported C language mode; it does not claim
 strict C89 compiler conformance.

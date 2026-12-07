@@ -26,7 +26,7 @@ Pin to a release tag (or a commit hash) so the build is reproducible.
 include(FetchContent)
 FetchContent_Declare(strictnum
     GIT_REPOSITORY https://github.com/Bombay-Boyz/strictnum.git
-    GIT_TAG        v1.0.1)
+    GIT_TAG        v1.0.2)
 FetchContent_MakeAvailable(strictnum)
 
 target_link_libraries(my_app PRIVATE strictnum::strictnum)
@@ -108,7 +108,7 @@ write `#include <strictnum/strictnum.h>`. There is no library to link.
 
 | Manager | Status |
 |---|---|
-| Conan 2 | Recipe in [`packaging/conan`](../packaging/conan), built and consumed by CI against every commit. **Not yet published to ConanCenter.** |
+| Conan 2 | Recipe in [`packaging/conan`](../packaging/conan), built and consumed by CI against every commit. **Not yet published to ConanCenter.** (Full status, with owners: [`ecosystem.md`](ecosystem.md).) |
 | vcpkg | Overlay port in [`packaging/vcpkg`](../packaging/vcpkg), installed and consumed by CI against every commit. **Not yet in the vcpkg registry.** |
 
 Both recipes are tested in-tree. Publishing to the registries is a separate,

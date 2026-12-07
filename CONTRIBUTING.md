@@ -16,7 +16,10 @@
    installed layout changes) and state the version impact in the pull
    request ([`docs/stability.md`](docs/stability.md)).
 5. Version, licence, changelog and docs consistency are checked by
-   `tests/check_release_metadata.sh` and `tests/check_docs.sh`.
+   `tests/check_release_metadata.sh`, `tests/check_docs.sh` (which compiles
+   and runs the documentation examples) and `tests/check_api_docs.sh` (every
+   public symbol must be in `docs/API.md`). Releases follow the checklist in
+   [`docs/maintenance.md`](docs/maintenance.md).
 6. Suppressing a warning or analyzer finding needs a written rationale, the
    narrowest scope and an entry in the registry in
    [`docs/engineering-policy.md`](docs/engineering-policy.md).
