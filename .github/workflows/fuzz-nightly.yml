@@ -35,7 +35,7 @@ jobs:
           - { sanitizer: asan-ubsan, flags: 'address,undefined', extra: '' }
           - { sanitizer: msan, flags: 'memory', extra: '-fsanitize-memory-track-origins' }
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Clang with libFuzzer
         run: sudo apt-get update && sudo apt-get install -y clang libclang-rt-18-dev
       - name: Build both harnesses (warnings as errors, ${{ matrix.sanitizer }})
@@ -67,7 +67,7 @@ jobs:
             -max_total_time="$each" -rss_limit_mb=2048 \
             -artifact_prefix="$RUNNER_TEMP/artifacts/" "$RUNNER_TEMP/corpus-ext"
       # The grown corpora and any crash reproducer are kept for triage.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: nightly-fuzz-${{ matrix.sanitizer }}-${{ github.run_id }}
