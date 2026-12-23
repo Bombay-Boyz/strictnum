@@ -1,0 +1,17 @@
+# Template for google/oss-fuzz: copy this directory to projects/strictnum/ in a
+# fork of https://github.com/google/oss-fuzz and open a pull request there. The
+# fields below follow the OSS-Fuzz project.yaml format; check the current
+# documentation (https://google.github.io/oss-fuzz/getting-started/new-project-guide/)
+# before submitting, as the format evolves. Not exercised by this repository's CI.
+homepage: "https://github.com/Bombay-Boyz/strictnum"
+language: c
+primary_contact: "REPLACE-WITH-MAINTAINER-EMAIL"
+main_repo: "https://github.com/Bombay-Boyz/strictnum"
+fuzzing_engines:
+  - libfuzzer
+  - afl
+  - honggfuzz
+sanitizers:
+  - address
+  - undefined
+  - memory

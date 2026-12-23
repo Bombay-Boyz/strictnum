@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Bazel support (experimental: not exercised by this repository's CI).
+# Use with http_archive(..., build_file = ...) or as a local_repository:
+#   deps = ["@strictnum//:strictnum"]
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "strictnum",
+    hdrs = ["strictnum.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+)

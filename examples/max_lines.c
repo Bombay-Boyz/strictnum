@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Read one signed 32-bit integer per physical line and print the maximum.
  *
  * Input contract:
@@ -6,10 +7,13 @@
  *   - Lines longer than LINE_CAP - 1 bytes are rejected and fully drained.
  *   - An empty file is an error; blank lines are invalid records.
  *   - The computed result is not published unless the entire input succeeds.
+ *
+ * Compare with kv.c: this reader hands the whole record to the parser, which
+ * rejects an embedded NUL as a syntax error; kv.c checks for NUL itself.
  */
 #include <limits.h>
 #include <stdio.h>
-#include "../strictnum.h"
+#include "strictnum.h"
 
 #define LINE_CAP 128u
 

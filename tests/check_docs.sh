@@ -28,22 +28,35 @@ fail=0
 count=0
 ran=0
 
-for doc in "$root/README.md" "$root/TUTORIAL.md" "$root"/docs/*.md; do
+for doc in "$root/README.md" "$root"/docs/*.md "$root"/docs/project/*.md; do
     [ -f "$doc" ] || continue
     base=$(basename "$doc" .md)
     # Split into one file per fenced block: <base>_<n>.c or .cpp
+    # Fences may be indented (inside list items); the indentation is stripped
+    # from the block's lines so the extracted program is plain source.
     awk -v dir="$tmp" -v base="$base" '
-        /^```c run$/     { inb = 1; n++; out = sprintf("%s/%s_%03d.run.c", dir, base, n); next }
-        /^```cpp17 run$/ { inb = 1; n++; out = sprintf("%s/%s_%03d.run.cc17", dir, base, n); next }
-        /^```c$/   { inb = 1; ext = "c";   n++; out = sprintf("%s/%s_%03d.%s", dir, base, n, ext); next }
-        /^```cpp$/ { inb = 1; ext = "cpp"; n++; out = sprintf("%s/%s_%03d.%s", dir, base, n, ext); next }
-        /^```/     { inb = 0; next }
-        inb        { print > out }
+        {
+            line = $0
+            if (match(line, /^ *```/)) {
+                indent = RLENGTH - 3
+                tag = substr(line, RLENGTH + 1)
+                if (inb) { inb = 0; next }
+                if (tag == "c run")     { inb = 1; n++; out = sprintf("%s/%s_%03d.run.c", dir, base, n); next }
+                if (tag == "cpp17 run") { inb = 1; n++; out = sprintf("%s/%s_%03d.run.cc17", dir, base, n); next }
+                if (tag == "c")         { inb = 1; n++; out = sprintf("%s/%s_%03d.c", dir, base, n); next }
+                if (tag == "cpp")       { inb = 1; n++; out = sprintf("%s/%s_%03d.cpp", dir, base, n); next }
+                inb = 0; skip = 1; next
+            }
+            if (inb) {
+                sub("^ {0," indent "}", "", line)
+                print line > out
+            }
+        }
     ' "$doc"
 done
 
 # Relative Markdown links must resolve to existing files.
-for doc in "$root"/*.md "$root"/docs/*.md "$root"/tests/vectors/README.md "$root"/packaging/README.md; do
+for doc in "$root"/*.md "$root"/docs/*.md "$root"/docs/project/*.md "$root"/tests/vectors/README.md "$root"/packaging/README.md; do
     [ -f "$doc" ] || continue
     dir=$(dirname "$doc")
     # Extract (target) from [text](target), drop anchors, skip URLs and mailto.

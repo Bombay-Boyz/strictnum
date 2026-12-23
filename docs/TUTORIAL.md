@@ -14,10 +14,11 @@ with the real API.
 6. [Lines from a file or stdin](#6-lines-from-a-file-or-stdin)
 7. [Text that is not NUL-terminated](#7-text-that-is-not-nul-terminated)
 8. [Hex, binary and other bases](#8-hex-binary-and-other-bases)
-9. [When you want to be less strict](#9-when-you-want-to-be-less-strict)
-10. [Using it from C++](#10-using-it-from-c)
-11. [Migrating from atoi, strtol and sscanf](#11-migrating-from-atoi-strtol-and-sscanf)
-12. [Checklist](#12-checklist)
+9. [Valid ranges, platform types and numbers inside larger text](#9-valid-ranges-platform-types-and-numbers-inside-larger-text)
+10. [When you want to be less strict](#10-when-you-want-to-be-less-strict)
+11. [Using it from C++](#11-using-it-from-c)
+12. [Migrating from atoi, strtol and sscanf](#12-migrating-from-atoi-strtol-and-sscanf)
+13. [Checklist](#13-checklist)
 
 ---
 
@@ -133,7 +134,10 @@ character sits.
 
 ## 5. Command-line arguments
 
-The complete program is in [`examples/port.c`](examples/port.c):
+The complete program is in [`examples/port.c`](../examples/port.c). The range
+1 to 65535 is part of the parse (`sn_parse_u16_range_z`), so "zero" and
+"too big" are the same kind of failure as "not a number" and there is no second
+check to forget:
 
 ```c
 #include <stdio.h>
@@ -149,13 +153,9 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    st = sn_parse_u16_z(argv[1], &port);
+    st = sn_parse_u16_range_z(argv[1], 1u, 65535u, &port);
     if (st != SN_OK) {
         fprintf(stderr, "invalid port \"%s\": %s\n", argv[1], sn_status_string(st));
-        return 1;
-    }
-    if (port == 0) {
-        fprintf(stderr, "invalid port \"%s\": must be 1-65535\n", argv[1]);
         return 1;
     }
 
@@ -176,7 +176,7 @@ invalid port "80abc": not a valid number
 $ ./port -5
 invalid port "-5": not a valid number
 $ ./port 0
-invalid port "0": must be 1-65535
+invalid port "0": number out of range
 ```
 
 ## 6. Lines from a file or stdin
@@ -187,7 +187,7 @@ early and could cause a valid numeric prefix to be accepted while ignoring
 malformed bytes after it. `fgets()` also needs explicit handling for
 truncated physical lines and stream errors.
 
-The complete, tested reader is [`examples/max_lines.c`](examples/max_lines.c).
+The complete, tested reader is [`examples/max_lines.c`](../examples/max_lines.c).
 It reads one byte at a time, passes the measured length to `strictnum`,
 rejects embedded NUL bytes, drains overlong lines, accepts LF and CRLF line
 endings, checks I/O errors, and leaves the output unchanged on failure.
@@ -208,14 +208,13 @@ maximum = 31
 ```
 
 ## 7. Text that is not NUL-terminated
-Use explicit lengths for buffers returned by `read()` or `recv()`. Check the
-signed return value for an error before converting it to `size_t`; the parser
-has no sentinel value that changes the meaning of a length.
-
 
 Network buffers, memory-mapped files, fixed-width records and `std::string`
-slices are not NUL-terminated. Pass the length and the parser reads exactly
-that many bytes, no more:
+slices are not NUL-terminated. Use the explicit-length functions: pass the
+length and the parser reads exactly that many bytes, no more. For buffers
+returned by `read()` or `recv()`, check the signed return value for an error
+before converting it to `size_t`; the parser has no sentinel value that changes
+the meaning of a length.
 
 ```c
 #include <stddef.h>
@@ -309,37 +308,106 @@ Making you choose the base explicitly is the point: the standard `base 0`
 auto-detection turns `"010"` into 8, which is almost never what a user typing
 a decimal number wants.
 
-## 9. When you want to be less strict
+## 9. Valid ranges, platform types and numbers inside larger text
 
-Strictness is the default, but you can loosen it in a few lines by
-preprocessing the text. The loosening is then visible in your code instead of
-hidden inside a library function.
+Three additions cover the most common reasons people reach for something
+looser than the plain parsers. All of them keep the strict grammar.
+
+**A valid range is part of the parse.** A port is 1 to 65535, a percentage 0
+to 100; ask for exactly that. A value outside the range is `SN_ERR_RANGE`,
+like a value that does not fit the type, and a syntax error still wins:
+
+```c
+#include "strictnum.h"
+
+static int read_percent(const char *text, sn_u8 *out)
+{
+    return sn_parse_u8_range_z(text, 0u, 100u, out) == SN_OK ? 0 : -1;
+}
+```
+
+**Platform types have their own parsers.** For a count, a size or a length use
+`sn_parse_size`; for `int` and `long` use `sn_parse_int` and `sn_parse_long`
+(and `sn_parse_uint`, `sn_parse_ulong`). Each accepts exactly the native type's
+range on the platform, so no `#if SIZE_MAX` ladder is needed:
 
 ```c
 #include <stddef.h>
 #include "strictnum.h"
 
-static int is_space(char c)
+static int read_count(const char *text, size_t *count)
 {
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
-}
-
-/* Accepts surrounding whitespace and one leading '+'. */
-static sn_status parse_lenient_i32(const char *s, size_t len, sn_i32 *out)
-{
-    if (s == NULL)
-        return SN_ERR_ARG;
-    while (len > 0 && is_space(s[0])) { ++s; --len; }
-    while (len > 0 && is_space(s[len - 1])) --len;
-    if (len > 1 && s[0] == '+' && s[1] != '-') { ++s; --len; }
-    return sn_parse_i32(s, len, out);
+    return sn_parse_size_z(text, count) == SN_OK ? 0 : -1;
 }
 ```
 
-(The `s[1] != '-'` check keeps `"+-5"` invalid instead of quietly becoming
-`-5`.)
+**A number at the start of a buffer** is what a tokeniser needs. The
+`sn_scan_*` functions read an optional `-` and the longest run of digits, and
+tell you how many bytes they used; what follows is yours to interpret. The
+complete program is [`examples/tokenize.c`](../examples/tokenize.c):
 
-## 10. Using it from C++
+```c
+#include <stddef.h>
+#include "strictnum.h"
+
+/* Sum a comma-separated list such as "10,-20,30" in place. */
+static int sum_list(const char *text, size_t len, long *sum)
+{
+    size_t off = 0;
+
+    *sum = 0;
+    while (off < len) {
+        sn_i32 value;
+        size_t used;
+
+        if (sn_scan_i32(text + off, len - off, &value, &used) != SN_OK)
+            return -1;
+        *sum += (long)value;
+        off += used;
+        if (off == len)
+            return 0;
+        if (text[off] != ',' || off + 1 == len)
+            return -1;                      /* junk, or a trailing comma */
+        ++off;
+    }
+    return -1;                              /* empty list */
+}
+```
+
+The plain parsers answer "is this whole text one number?". The scan functions
+answer "does a number start here, and how long is it?". Use the first whenever
+you can.
+
+## 10. When you want to be less strict
+
+Strictness is the default, and loosening it should be visible at the call
+site. The `_ex` functions take flags for the three deviations people ask for
+most, and report the offset of the first bad byte:
+
+| Flag | Effect |
+|---|---|
+| `SN_F_ALLOW_PLUS` | one leading `+` is accepted |
+| `SN_F_TRIM_SPACE` | ASCII whitespace around the number is ignored |
+| `SN_F_NO_LEADING_ZERO` | `007` is rejected (`0` and `-0` are fine) |
+
+```c
+#include <stddef.h>
+#include "strictnum.h"
+
+/* Accepts surrounding whitespace and one leading '+'; reports where it failed. */
+static sn_status parse_lenient_i32(const char *s, size_t len, sn_i32 *out, size_t *where)
+{
+    return sn_parse_i32_ex(s, len, 10u, SN_F_TRIM_SPACE | SN_F_ALLOW_PLUS, out, where);
+}
+```
+
+`+-5` and `++5` remain invalid, whitespace between a sign and the digits
+remains invalid, and `*where` is written only for a syntax error
+(`"12 x"` gives offset 3: the `x`). For any other deviation, adjust the pointer
+and length yourself before calling the plain parser, as in section 6, so the
+change is still visible in your code.
+
+## 11. Using it from C++
 
 The header is tested in C++98, C++11, C++14, C++17, C++20 and C++23 modes
 when the compiler supports those modes. It has no dependencies beyond the C
@@ -377,7 +445,24 @@ Use the explicit-length function with `.data()` and `.size()` for
 `std::string_view`; do not use a `_z` wrapper unless the view is known to end
 at a NUL byte.
 
-## 11. Migrating from atoi, strtol and sscanf
+In C++ the overload set `sn_parse` picks the parser from the type of the
+output, so the type is written once:
+
+```cpp
+#include <string>
+#include "strictnum.h"
+
+bool parse_port_overloaded(const std::string &text, sn_u16 &port)
+{
+    return sn_parse(text.data(), text.size(), &port) == SN_OK;
+}
+```
+
+(`SN_PARSE` and `SN_PARSE_Z` do the same in C11.) The complete program
+[`examples/cpp_string.cpp`](../examples/cpp_string.cpp) uses the overloads, the
+trimming flag and a range-checked parse together.
+
+## 12. Migrating from atoi, strtol and sscanf
 
 **`atoi` / `atol`.** They return 0 for garbage, cannot report errors, and have
 undefined behaviour when the value does not fit. Replace them everywhere:
@@ -434,15 +519,18 @@ static int after(const char *s, sn_i32 *out)
 silently ignored, and there is no way to tell what went wrong. Replace it with
 the matching `sn_parse_*` call on the token you extracted.
 
-## 12. Checklist
+## 13. Checklist
 
 - Parse into the narrowest type that matches the meaning of the value.
-- Check the status. Do not read the output unless it was `SN_OK`.
+- Check the status. Do not read the output unless it was `SN_OK`. The parsers
+  are marked must-use, so a compiler warns if you ignore it.
+- Put the valid range in the call (`_range`) rather than checking afterwards.
 - Pass the real length for byte slices; use the `_z` wrappers only for
   NUL-terminated C strings.
 - Strip whitespace and line endings by adjusting pointer and length before
   parsing, not by loosening the parser.
-- Choose the base explicitly. Handle `0x` yourself if you need it.
+- Choose the base explicitly. Handle `0x` yourself if you need it
+  ([`examples/hexmask.c`](../examples/hexmask.c)).
 - The library does not touch `errno`, locales or global state, so it is safe
   to call from multiple threads.
 

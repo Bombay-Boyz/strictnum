@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* strictnum.h -- strict, portable integer parsing for C and C++.
  *
  * Version 1.0.2
@@ -48,6 +49,22 @@
  *   STRICTNUM_USE_LONG_LONG   With STRICTNUM_NO_STDINT: use `long long` for
  *                             the 64-bit types (a common C89 extension).
  *   STRICTNUM_NO_64           Omit the 64-bit functions entirely.
+ *   STRICTNUM_NO_NODISCARD    Do not mark the parsers as must-use (SN_NODISCARD).
+ *   STRICTNUM_NO_OVERLOADS    C++: do not define the sn_parse() overload set.
+ *   STRICTNUM_NO_GENERIC      C11: do not define the SN_PARSE()/SN_PARSE_Z()
+ *                             _Generic macros.
+ *   STRICTNUM_INLINE          Keyword/attribute to use after `static` on
+ *                             compilers that are not recognised (default: the
+ *                             detected spelling, or plain `static`).
+ *
+ * EXTRAS (all additive; the plain parsers above keep their strict contract)
+ *   sn_parse_<T>[_base][_z]        whole-input parsers (the core API)
+ *   sn_parse_<T>[_base]_range[_z]  as above, plus an inclusive [lo, hi] bound
+ *   sn_parse_<N>[_base][_z]        platform types: size, uint, ulong, int, long
+ *   sn_parse_<T>_ex[_z]            flags (SN_F_*) and error position
+ *   sn_scan_<T>[_base]             parse a number at the START of a buffer and
+ *                                  report how many bytes it used
+ *   sn_parse(), sn_parse_z()       C++ overloads;  SN_PARSE(), SN_PARSE_Z()  C11
  *
  * FEATURE MACROS (defined by this header)
  *   SN_HAS_STDINT             1 if <stdint.h> is used, otherwise 0.
@@ -58,21 +75,34 @@
  *
  * LICENSE: MIT. See the end of this file.
  */
+/* The version macros are defined BEFORE the include guard on purpose: if two
+ * different copies of this header end up in one translation unit (for example
+ * a vendored copy and an installed one), the compiler reports a macro
+ * redefinition instead of silently using whichever copy came first. Identical
+ * copies redefine the macros identically, which is allowed. */
+#define STRICTNUM_VERSION_MAJOR 1
+#define STRICTNUM_VERSION_MINOR 0
+#define STRICTNUM_VERSION_PATCH 2
+
 #ifndef STRICTNUM_H
 #define STRICTNUM_H
 
 #include <stddef.h>
 #include <limits.h>
 
-#define STRICTNUM_VERSION_MAJOR 1
-#define STRICTNUM_VERSION_MINOR 0
-#define STRICTNUM_VERSION_PATCH 2
-
 /* Supported-platform contract: the parser reads `char` bytes and requires
  * exact 8-bit types. Fail with a precise message rather than a confusing
  * downstream error on a platform where that cannot hold. */
 #if CHAR_BIT != 8
 #  error "strictnum: requires CHAR_BIT == 8 (see docs/portability.md)"
+#endif
+
+/* The public status names are plain enumerators. If other code has already
+ * defined any of them as a macro, the enumerator list below would be
+ * rewritten silently; stop with a clear message instead. */
+#if defined(SN_OK) || defined(SN_ERR_EMPTY) || defined(SN_ERR_SYNTAX) || \
+    defined(SN_ERR_RANGE) || defined(SN_ERR_ARG)
+#  error "strictnum: SN_OK / SN_ERR_* are already defined as macros (see docs/stability.md, 'Names')"
 #endif
 
 /* ------------------------------------------------------------------------
@@ -88,8 +118,11 @@
 /* Private linkage policy: every definition has internal linkage.  Avoid an
  * unused attribute here: Clang diagnoses calling functions marked unused
  * under -Wused-but-marked-unused.  The GNU inline spelling is used for the
- * C89 extension path where available. */
-#if defined(__cplusplus) || (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L)
+ * C89 extension path where available. STRICTNUM_INLINE lets a user on an
+ * unrecognised compiler supply the right keyword (for example `__inline`). */
+#if defined(STRICTNUM_INLINE)
+#  define SN_DETAIL_FN static STRICTNUM_INLINE
+#elif defined(__cplusplus) || (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L)
 #  define SN_DETAIL_FN static inline
 #elif defined(__GNUC__) || defined(__clang__)
 #  define SN_DETAIL_FN static __inline__
@@ -97,6 +130,25 @@
 #  define SN_DETAIL_FN static __inline
 #else
 #  define SN_DETAIL_FN static
+#endif
+
+/* SN_NODISCARD marks a parser's status as must-use, so that ignoring it (and
+ * silently keeping a default value) draws a compiler warning. Define
+ * STRICTNUM_NO_NODISCARD to turn it off. It is written first in each
+ * declaration. */
+#if defined(STRICTNUM_NO_NODISCARD)
+#  define SN_NODISCARD
+#elif defined(__cplusplus) && __cplusplus >= 201703L
+#  define SN_NODISCARD [[nodiscard]]
+#elif !defined(__cplusplus) && defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L
+#  define SN_NODISCARD [[nodiscard]]
+#elif defined(__GNUC__) || defined(__clang__)
+#  define SN_NODISCARD __attribute__((warn_unused_result))
+#elif defined(_MSC_VER) && _MSC_VER >= 1700
+#  include <sal.h>
+#  define SN_NODISCARD _Check_return_
+#else
+#  define SN_NODISCARD
 #endif
 
 /* ------------------------------------------------------------------------
@@ -188,13 +240,27 @@ typedef int64_t  sn_i64;
 typedef uint64_t sn_u64;
 #    define SN_HAVE_64 1
 #  elif defined(STRICTNUM_USE_LONG_LONG)
+/* `long long` is a C89 extension here: tell GCC and Clang that its use is
+ * deliberate so that -Wpedantic/-Wlong-long do not fire inside this header. */
+#    if defined(__GNUC__) || defined(__clang__)
+#      pragma GCC diagnostic push
+#      pragma GCC diagnostic ignored "-Wlong-long"
+#    endif
 #    if (defined(LLONG_MAX) && LLONG_MAX == 9223372036854775807LL) || \
         (defined(__LONG_LONG_MAX__) && __LONG_LONG_MAX__ == 9223372036854775807LL)
+#      if defined(__GNUC__) || defined(__clang__)
+__extension__ typedef long long          sn_i64;
+__extension__ typedef unsigned long long sn_u64;
+#      else
 typedef long long          sn_i64;
 typedef unsigned long long sn_u64;
+#      endif
 #      define SN_HAVE_64 1
 #    else
 #      error "strictnum: long long is not a verified 64-bit type"
+#    endif
+#    if defined(__GNUC__) || defined(__clang__)
+#      pragma GCC diagnostic pop
 #    endif
 #  elif LONG_MIN == (-LONG_MAX - 1L) && ((LONG_MAX >> 31) >> 31) == 1 && ((ULONG_MAX >> 31) >> 31) == 3
 typedef long           sn_i64;
@@ -226,6 +292,15 @@ typedef sn_u32 strictnum_detail_umax;
 #  define SN_DETAIL_I64_MAX (SN_DETAIL_U64_MAX >> 1)
 #endif
 
+/* Largest value of a native unsigned type T, clamped to what the accumulator
+ * can hold (so with STRICTNUM_NO_64 a 64-bit size_t accepts at most 2^32-1).
+ * The mask-and-cast form keeps types narrower than int correct. */
+#define SN_DETAIL_NATIVE_U_MAX(T) \
+    ((sizeof(T) >= sizeof(strictnum_detail_umax)) \
+         ? SN_DETAIL_CAST(strictnum_detail_umax, ~SN_DETAIL_CAST(strictnum_detail_umax, 0)) \
+         : SN_DETAIL_CAST(strictnum_detail_umax, SN_DETAIL_CAST(T, ~SN_DETAIL_CAST(T, 0))))
+#define SN_DETAIL_NATIVE_S_MAX(UT) (SN_DETAIL_NATIVE_U_MAX(UT) >> 1)
+
 /* ------------------------------------------------------------------------
  * Public API
  * --------------------------------------------------------------------- */
@@ -235,9 +310,19 @@ typedef enum sn_status {
     SN_ERR_EMPTY  = 1, /* the input had length 0                                */
     SN_ERR_SYNTAX = 2, /* not a number: stray character, lone "-", sign on an
                           unsigned type, ...                                    */
-    SN_ERR_RANGE  = 3, /* well-formed, but does not fit the target type         */
-    SN_ERR_ARG    = 4  /* invalid pointer/length combination, or base outside 2..36 */
+    SN_ERR_RANGE  = 3, /* well-formed, but does not fit the target type (or the
+                          caller's [lo, hi] bound)                              */
+    SN_ERR_ARG    = 4  /* invalid pointer/length combination, base outside 2..36,
+                          lo > hi, or unknown flag bits                         */
 } sn_status;
+
+/* Flags for the sn_parse_<T>_ex family. Each one RELAXES the strict grammar
+ * (or tightens it, for NO_LEADING_ZERO) explicitly, so a deviation is visible
+ * at the call site. Any other bit makes the call return SN_ERR_ARG. */
+#define SN_F_ALLOW_PLUS      0x1u /* accept one leading '+' (signed and unsigned) */
+#define SN_F_TRIM_SPACE      0x2u /* ignore ASCII whitespace around the number    */
+#define SN_F_NO_LEADING_ZERO 0x4u /* reject "007"; a single "0" is still fine     */
+#define SN_DETAIL_F_ALL      0x7u
 
 /* Explicit-length API:
  *   sn_parse_<type>(s, len, &out)
@@ -252,6 +337,42 @@ typedef enum sn_status {
  * Bases are 2..36; letters are case-insensitive; no prefixes are accepted.
  * Types: i8 i16 i32 i64 (signed), u8 u16 u32 u64 (unsigned).
  * SN_HAVE_64 is defined when the i64/u64 API is available.
+ *
+ * Bounded API (the range is inclusive; SN_ERR_ARG if lo > hi; a value outside
+ * [lo, hi] is SN_ERR_RANGE; syntax errors take precedence over range errors):
+ *   sn_parse_<type>_range(s, len, lo, hi, &out)
+ *   sn_parse_<type>_base_range(s, len, base, lo, hi, &out)
+ *   sn_parse_<type>_range_z(s, lo, hi, &out)
+ *   sn_parse_<type>_base_range_z(s, base, lo, hi, &out)
+ *
+ * Platform types: sn_parse_<N>, _base, _z, _base_z for N = size (size_t),
+ * uint (unsigned), ulong (unsigned long), int, long. With STRICTNUM_NO_64
+ * the accepted range is clamped to what the 32-bit accumulator can hold.
+ *
+ * Extended API (flags are SN_F_*; err_pos may be NULL; *err_pos is written
+ * only for SN_ERR_SYNTAX and receives the offset of the first byte that could
+ * not be accepted, or the input length if the input ended where a digit was
+ * required):
+ *   sn_parse_<type>_ex(s, len, base, flags, &out, err_pos)
+ *   sn_parse_<type>_ex_z(s, base, flags, &out, err_pos)
+ *
+ * Prefix API: parse a number at the START of s and report the bytes used
+ * (optional '-' for signed types, then the longest run of valid digits).
+ * Nothing after the digits is examined. *consumed is written only on SN_OK;
+ * `consumed` must not be NULL.
+ *   sn_scan_<type>(s, len, &out, &consumed)
+ *   sn_scan_<type>_base(s, len, base, &out, &consumed)
+ *
+ * NAME INDEX (many of these are generated by macros, so they cannot be found
+ * by searching for their full names below; T is one of i8 i16 i32 i64 u8 u16
+ * u32 u64, and the i64/u64 members exist only when SN_HAVE_64 is defined):
+ *   sn_parse_T  sn_parse_T_base  sn_parse_T_z  sn_parse_T_base_z
+ *   sn_parse_T_range  sn_parse_T_base_range  sn_parse_T_range_z
+ *   sn_parse_T_base_range_z  sn_parse_T_ex  sn_parse_T_ex_z
+ *   sn_scan_T  sn_scan_T_base
+ *   sn_parse_size  sn_parse_uint  sn_parse_ulong  sn_parse_int  sn_parse_long
+ *     (each also with _base, _z and _base_z)
+ *   sn_status_string
  */
 
 /* Human-readable, static, never-NULL description of a status code. */
@@ -342,29 +463,44 @@ SN_DETAIL_FN size_t strictnum_detail_zlen(const char *s)
     return n;
 }
 
-/* Scans s[0..n) as digits in `base`. Succeeds only if every byte is a valid
+/* Scans the digits of s as `base`. With z == 0 the input is s[0..n); with
+ * z != 0 it is the NUL-terminated string s and n is ignored (one pass: the
+ * terminator is found while scanning). Succeeds only if every byte is a valid
  * digit and the value is <= limit. The WHOLE input is always scanned, so a
- * syntax error anywhere wins over an earlier out-of-range prefix. */
-SN_DETAIL_FN sn_status strictnum_detail_scan(const char *s, size_t n, unsigned base, strictnum_detail_umax limit, strictnum_detail_umax *v)
+ * syntax error anywhere wins over an earlier out-of-range prefix.
+ *
+ * The overflow bound is computed once per call (cutoff = limit / base and
+ * cutlim = limit % base), so the per-digit work is a compare, a multiply and
+ * an add: acc*base + d <= limit  <=>  acc < cutoff || (acc == cutoff && d <= cutlim). */
+SN_DETAIL_FN sn_status strictnum_detail_scan(const char *s, size_t n, int z, unsigned base, strictnum_detail_umax limit, strictnum_detail_umax *v)
 {
     strictnum_detail_umax acc = 0;
     const strictnum_detail_umax b = SN_DETAIL_CAST(strictnum_detail_umax, base);
+    const strictnum_detail_umax cutoff = limit / b;
+    const unsigned cutlim = SN_DETAIL_CAST(unsigned, limit % b);
     int overflow = 0;
-    size_t i;
+    size_t i = 0;
 
-    if (n == 0)
+    if (z ? (s[0] == '\0') : (n == 0))
         return SN_ERR_EMPTY;
-    for (i = 0; i < n; ++i) {
-        const int d = strictnum_detail_digit(SN_DETAIL_CAST(unsigned char, s[i]));
+    for (;;) {
+        int d;
+        if (z) {
+            if (s[i] == '\0')
+                break;
+        } else if (i >= n) {
+            break;
+        }
+        d = strictnum_detail_digit(SN_DETAIL_CAST(unsigned char, s[i]));
         if (d < 0 || SN_DETAIL_CAST(unsigned, d) >= base)
             return SN_ERR_SYNTAX;
         if (!overflow) {
-            /* acc*b + d <= limit  <=>  acc <= (limit - d) / b   (limit >= 127 > d) */
-            if (acc > (limit - SN_DETAIL_CAST(strictnum_detail_umax, d)) / b)
+            if (acc > cutoff || (acc == cutoff && SN_DETAIL_CAST(unsigned, d) > cutlim))
                 overflow = 1;
             else
                 acc = acc * b + SN_DETAIL_CAST(strictnum_detail_umax, d);
         }
+        ++i;
     }
     if (overflow)
         return SN_ERR_RANGE;
@@ -373,22 +509,27 @@ SN_DETAIL_FN sn_status strictnum_detail_scan(const char *s, size_t n, unsigned b
 }
 
 /* Optional '-', then digits. On success *mag is the magnitude (<= posmax,
- * or <= posmax + 1 when negative) and *neg says whether '-' was present. */
-SN_DETAIL_FN sn_status strictnum_detail_scan_signed(const char *s, size_t n, unsigned base,
+ * or <= posmax + 1 when negative) and *neg says whether '-' was present.
+ * z has the meaning it has for strictnum_detail_scan. */
+SN_DETAIL_FN sn_status strictnum_detail_scan_signed(const char *s, size_t n, int z, unsigned base,
                                  strictnum_detail_umax posmax, strictnum_detail_umax *mag, int *neg)
 {
     int is_neg = 0;
-    if (n == 0)
+    if (z ? (s[0] == '\0') : (n == 0))
         return SN_ERR_EMPTY;
     if (s[0] == '-') {
         is_neg = 1;
         ++s;
-        --n;
-        if (n == 0)
+        if (!z) {
+            --n;
+            if (n == 0)
+                return SN_ERR_SYNTAX;
+        } else if (s[0] == '\0') {
             return SN_ERR_SYNTAX;
+        }
     }
     {
-        const sn_status st = strictnum_detail_scan(s, n, base, is_neg ? posmax + 1u : posmax, mag);
+        const sn_status st = strictnum_detail_scan(s, n, z, base, is_neg ? posmax + 1u : posmax, mag);
         if (st == SN_OK)
             *neg = is_neg;
         return st;
@@ -396,56 +537,63 @@ SN_DETAIL_FN sn_status strictnum_detail_scan_signed(const char *s, size_t n, uns
 }
 
 /* Builds the signed result from a magnitude without signed overflow and
- * without assuming two's complement: -m == -(m-1) - 1, and m-1 <= TYPE_MAX. */
+ * without assuming two's complement: -m == -(m-1) - 1, and m-1 <= TYPE_MAX.
+ *
+ * Why it cannot overflow: for a negative value the scan guarantees
+ * 1 <= m <= TYPE_MAX + 1, so m - 1 is in [0, TYPE_MAX] and converting it to T
+ * is exact. Negating a value in [0, TYPE_MAX] stays in [-TYPE_MAX, 0], and
+ * subtracting 1 gives at worst -TYPE_MAX - 1 == TYPE_MIN, which every
+ * supported representation can hold. m == 0 is "-0" and yields 0. The
+ * non-negative branch only runs for m <= TYPE_MAX. */
 #define SN_DETAIL_MAKE_SIGNED(T, m, neg) \
     ((neg) ? ((m) == 0 ? SN_DETAIL_CAST(T, 0) : SN_DETAIL_CAST(T, -SN_DETAIL_CAST(T, (m) - 1u) - 1)) : SN_DETAIL_CAST(T, (m)))
 
 /* --- signed ----------------------------------------------------------- */
 
-SN_DETAIL_FN sn_status sn_parse_i8_base(const char *s, size_t n, unsigned base, sn_i8 *out)
+SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_i8_base(const char *s, size_t n, unsigned base, sn_i8 *out)
 {
     strictnum_detail_umax m = 0; int neg = 0;
     sn_status st;
     st = strictnum_detail_prep(s, n, base, out);
     if (st != SN_OK) return st;
-    st = strictnum_detail_scan_signed(s, n, base, SN_DETAIL_I8_MAX, &m, &neg);
+    st = strictnum_detail_scan_signed(s, n, 0, base, SN_DETAIL_I8_MAX, &m, &neg);
     if (st != SN_OK) return st;
     *out = SN_DETAIL_MAKE_SIGNED(sn_i8, m, neg);
     return SN_OK;
 }
 
-SN_DETAIL_FN sn_status sn_parse_i16_base(const char *s, size_t n, unsigned base, sn_i16 *out)
+SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_i16_base(const char *s, size_t n, unsigned base, sn_i16 *out)
 {
     strictnum_detail_umax m = 0; int neg = 0;
     sn_status st;
     st = strictnum_detail_prep(s, n, base, out);
     if (st != SN_OK) return st;
-    st = strictnum_detail_scan_signed(s, n, base, SN_DETAIL_I16_MAX, &m, &neg);
+    st = strictnum_detail_scan_signed(s, n, 0, base, SN_DETAIL_I16_MAX, &m, &neg);
     if (st != SN_OK) return st;
     *out = SN_DETAIL_MAKE_SIGNED(sn_i16, m, neg);
     return SN_OK;
 }
 
-SN_DETAIL_FN sn_status sn_parse_i32_base(const char *s, size_t n, unsigned base, sn_i32 *out)
+SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_i32_base(const char *s, size_t n, unsigned base, sn_i32 *out)
 {
     strictnum_detail_umax m = 0; int neg = 0;
     sn_status st;
     st = strictnum_detail_prep(s, n, base, out);
     if (st != SN_OK) return st;
-    st = strictnum_detail_scan_signed(s, n, base, SN_DETAIL_I32_MAX, &m, &neg);
+    st = strictnum_detail_scan_signed(s, n, 0, base, SN_DETAIL_I32_MAX, &m, &neg);
     if (st != SN_OK) return st;
     *out = SN_DETAIL_MAKE_SIGNED(sn_i32, m, neg);
     return SN_OK;
 }
 
 #ifdef SN_HAVE_64
-SN_DETAIL_FN sn_status sn_parse_i64_base(const char *s, size_t n, unsigned base, sn_i64 *out)
+SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_i64_base(const char *s, size_t n, unsigned base, sn_i64 *out)
 {
     strictnum_detail_umax m = 0; int neg = 0;
     sn_status st;
     st = strictnum_detail_prep(s, n, base, out);
     if (st != SN_OK) return st;
-    st = strictnum_detail_scan_signed(s, n, base, SN_DETAIL_I64_MAX, &m, &neg);
+    st = strictnum_detail_scan_signed(s, n, 0, base, SN_DETAIL_I64_MAX, &m, &neg);
     if (st != SN_OK) return st;
     *out = SN_DETAIL_MAKE_SIGNED(sn_i64, m, neg);
     return SN_OK;
@@ -454,50 +602,50 @@ SN_DETAIL_FN sn_status sn_parse_i64_base(const char *s, size_t n, unsigned base,
 
 /* --- unsigned --------------------------------------------------------- */
 
-SN_DETAIL_FN sn_status sn_parse_u8_base(const char *s, size_t n, unsigned base, sn_u8 *out)
+SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_u8_base(const char *s, size_t n, unsigned base, sn_u8 *out)
 {
     strictnum_detail_umax m = 0;
     sn_status st;
     st = strictnum_detail_prep(s, n, base, out);
     if (st != SN_OK) return st;
-    st = strictnum_detail_scan(s, n, base, SN_DETAIL_U8_MAX, &m);
+    st = strictnum_detail_scan(s, n, 0, base, SN_DETAIL_U8_MAX, &m);
     if (st != SN_OK) return st;
     *out = SN_DETAIL_CAST(sn_u8, m);
     return SN_OK;
 }
 
-SN_DETAIL_FN sn_status sn_parse_u16_base(const char *s, size_t n, unsigned base, sn_u16 *out)
+SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_u16_base(const char *s, size_t n, unsigned base, sn_u16 *out)
 {
     strictnum_detail_umax m = 0;
     sn_status st;
     st = strictnum_detail_prep(s, n, base, out);
     if (st != SN_OK) return st;
-    st = strictnum_detail_scan(s, n, base, SN_DETAIL_U16_MAX, &m);
+    st = strictnum_detail_scan(s, n, 0, base, SN_DETAIL_U16_MAX, &m);
     if (st != SN_OK) return st;
     *out = SN_DETAIL_CAST(sn_u16, m);
     return SN_OK;
 }
 
-SN_DETAIL_FN sn_status sn_parse_u32_base(const char *s, size_t n, unsigned base, sn_u32 *out)
+SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_u32_base(const char *s, size_t n, unsigned base, sn_u32 *out)
 {
     strictnum_detail_umax m = 0;
     sn_status st;
     st = strictnum_detail_prep(s, n, base, out);
     if (st != SN_OK) return st;
-    st = strictnum_detail_scan(s, n, base, SN_DETAIL_U32_MAX, &m);
+    st = strictnum_detail_scan(s, n, 0, base, SN_DETAIL_U32_MAX, &m);
     if (st != SN_OK) return st;
     *out = SN_DETAIL_CAST(sn_u32, m);
     return SN_OK;
 }
 
 #ifdef SN_HAVE_64
-SN_DETAIL_FN sn_status sn_parse_u64_base(const char *s, size_t n, unsigned base, sn_u64 *out)
+SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_u64_base(const char *s, size_t n, unsigned base, sn_u64 *out)
 {
     strictnum_detail_umax m = 0;
     sn_status st;
     st = strictnum_detail_prep(s, n, base, out);
     if (st != SN_OK) return st;
-    st = strictnum_detail_scan(s, n, base, SN_DETAIL_U64_MAX, &m);
+    st = strictnum_detail_scan(s, n, 0, base, SN_DETAIL_U64_MAX, &m);
     if (st != SN_OK) return st;
     *out = SN_DETAIL_CAST(sn_u64, m);
     return SN_OK;
@@ -506,36 +654,377 @@ SN_DETAIL_FN sn_status sn_parse_u64_base(const char *s, size_t n, unsigned base,
 
 /* --- decimal shorthands ---------------------------------------------- */
 
-SN_DETAIL_FN sn_status sn_parse_i8 (const char *s, size_t n, sn_i8  *out) { return sn_parse_i8_base (s, n, 10u, out); }
-SN_DETAIL_FN sn_status sn_parse_i16(const char *s, size_t n, sn_i16 *out) { return sn_parse_i16_base(s, n, 10u, out); }
-SN_DETAIL_FN sn_status sn_parse_i32(const char *s, size_t n, sn_i32 *out) { return sn_parse_i32_base(s, n, 10u, out); }
-SN_DETAIL_FN sn_status sn_parse_u8 (const char *s, size_t n, sn_u8  *out) { return sn_parse_u8_base (s, n, 10u, out); }
-SN_DETAIL_FN sn_status sn_parse_u16(const char *s, size_t n, sn_u16 *out) { return sn_parse_u16_base(s, n, 10u, out); }
-SN_DETAIL_FN sn_status sn_parse_u32(const char *s, size_t n, sn_u32 *out) { return sn_parse_u32_base(s, n, 10u, out); }
+SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_i8 (const char *s, size_t n, sn_i8  *out) { return sn_parse_i8_base (s, n, 10u, out); }
+SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_i16(const char *s, size_t n, sn_i16 *out) { return sn_parse_i16_base(s, n, 10u, out); }
+SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_i32(const char *s, size_t n, sn_i32 *out) { return sn_parse_i32_base(s, n, 10u, out); }
+SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_u8 (const char *s, size_t n, sn_u8  *out) { return sn_parse_u8_base (s, n, 10u, out); }
+SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_u16(const char *s, size_t n, sn_u16 *out) { return sn_parse_u16_base(s, n, 10u, out); }
+SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_u32(const char *s, size_t n, sn_u32 *out) { return sn_parse_u32_base(s, n, 10u, out); }
 #ifdef SN_HAVE_64
-SN_DETAIL_FN sn_status sn_parse_i64(const char *s, size_t n, sn_i64 *out) { return sn_parse_i64_base(s, n, 10u, out); }
-SN_DETAIL_FN sn_status sn_parse_u64(const char *s, size_t n, sn_u64 *out) { return sn_parse_u64_base(s, n, 10u, out); }
+SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_i64(const char *s, size_t n, sn_i64 *out) { return sn_parse_i64_base(s, n, 10u, out); }
+SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_u64(const char *s, size_t n, sn_u64 *out) { return sn_parse_u64_base(s, n, 10u, out); }
 #endif
 
 /* NUL-terminated wrappers. Keep these separate from the explicit-length
- * entry points: no sentinel value is overloaded into size_t. */
-#define SN_DETAIL_DEFINE_Z_WRAPPERS(TN, T) \
-    SN_DETAIL_FN sn_status sn_parse_##TN##_z(const char *s, T *out) \
-    { return (s == NULL || out == NULL) ? SN_ERR_ARG : sn_parse_##TN(s, strictnum_detail_zlen(s), out); } \
-    SN_DETAIL_FN sn_status sn_parse_##TN##_base_z(const char *s, unsigned base, T *out) \
-    { return (s == NULL || out == NULL || base < 2u || base > 36u) ? SN_ERR_ARG : sn_parse_##TN##_base(s, strictnum_detail_zlen(s), base, out); }
+ * entry points: no sentinel value is overloaded into size_t. They scan the
+ * string once (the terminator is found while parsing). */
+#define SN_DETAIL_DEFINE_Z_U(TN, T, MAXV) \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN##_base_z(const char *s, unsigned base, T *out) \
+    { \
+        strictnum_detail_umax m = 0; \
+        sn_status st; \
+        if (s == NULL || out == NULL || base < 2u || base > 36u) return SN_ERR_ARG; \
+        st = strictnum_detail_scan(s, 0u, 1, base, MAXV, &m); \
+        if (st != SN_OK) return st; \
+        *out = SN_DETAIL_CAST(T, m); \
+        return SN_OK; \
+    } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN##_z(const char *s, T *out) \
+    { return sn_parse_##TN##_base_z(s, 10u, out); }
 
-SN_DETAIL_DEFINE_Z_WRAPPERS(i8, sn_i8)
-SN_DETAIL_DEFINE_Z_WRAPPERS(i16, sn_i16)
-SN_DETAIL_DEFINE_Z_WRAPPERS(i32, sn_i32)
-SN_DETAIL_DEFINE_Z_WRAPPERS(u8, sn_u8)
-SN_DETAIL_DEFINE_Z_WRAPPERS(u16, sn_u16)
-SN_DETAIL_DEFINE_Z_WRAPPERS(u32, sn_u32)
+#define SN_DETAIL_DEFINE_Z_S(TN, T, MAXV) \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN##_base_z(const char *s, unsigned base, T *out) \
+    { \
+        strictnum_detail_umax m = 0; \
+        int neg = 0; \
+        sn_status st; \
+        if (s == NULL || out == NULL || base < 2u || base > 36u) return SN_ERR_ARG; \
+        st = strictnum_detail_scan_signed(s, 0u, 1, base, MAXV, &m, &neg); \
+        if (st != SN_OK) return st; \
+        *out = SN_DETAIL_MAKE_SIGNED(T, m, neg); \
+        return SN_OK; \
+    } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN##_z(const char *s, T *out) \
+    { return sn_parse_##TN##_base_z(s, 10u, out); }
+
+SN_DETAIL_DEFINE_Z_S(i8, sn_i8, SN_DETAIL_I8_MAX)
+SN_DETAIL_DEFINE_Z_S(i16, sn_i16, SN_DETAIL_I16_MAX)
+SN_DETAIL_DEFINE_Z_S(i32, sn_i32, SN_DETAIL_I32_MAX)
+SN_DETAIL_DEFINE_Z_U(u8, sn_u8, SN_DETAIL_U8_MAX)
+SN_DETAIL_DEFINE_Z_U(u16, sn_u16, SN_DETAIL_U16_MAX)
+SN_DETAIL_DEFINE_Z_U(u32, sn_u32, SN_DETAIL_U32_MAX)
 #ifdef SN_HAVE_64
-SN_DETAIL_DEFINE_Z_WRAPPERS(i64, sn_i64)
-SN_DETAIL_DEFINE_Z_WRAPPERS(u64, sn_u64)
+SN_DETAIL_DEFINE_Z_S(i64, sn_i64, SN_DETAIL_I64_MAX)
+SN_DETAIL_DEFINE_Z_U(u64, sn_u64, SN_DETAIL_U64_MAX)
 #endif
-#undef SN_DETAIL_DEFINE_Z_WRAPPERS
+#undef SN_DETAIL_DEFINE_Z_U
+#undef SN_DETAIL_DEFINE_Z_S
+
+/* --- platform types: size_t, unsigned, unsigned long, int, long -------- */
+
+#define SN_DETAIL_DEFINE_NATIVE_U(TN, T) \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN##_base(const char *s, size_t n, unsigned base, T *out) \
+    { \
+        strictnum_detail_umax m = 0; \
+        sn_status st = strictnum_detail_prep(s, n, base, out); \
+        if (st != SN_OK) return st; \
+        st = strictnum_detail_scan(s, n, 0, base, SN_DETAIL_NATIVE_U_MAX(T), &m); \
+        if (st != SN_OK) return st; \
+        *out = SN_DETAIL_CAST(T, m); \
+        return SN_OK; \
+    } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN(const char *s, size_t n, T *out) \
+    { return sn_parse_##TN##_base(s, n, 10u, out); } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN##_base_z(const char *s, unsigned base, T *out) \
+    { \
+        strictnum_detail_umax m = 0; \
+        sn_status st; \
+        if (s == NULL || out == NULL || base < 2u || base > 36u) return SN_ERR_ARG; \
+        st = strictnum_detail_scan(s, 0u, 1, base, SN_DETAIL_NATIVE_U_MAX(T), &m); \
+        if (st != SN_OK) return st; \
+        *out = SN_DETAIL_CAST(T, m); \
+        return SN_OK; \
+    } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN##_z(const char *s, T *out) \
+    { return sn_parse_##TN##_base_z(s, 10u, out); }
+
+#define SN_DETAIL_DEFINE_NATIVE_S(TN, T, UT) \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN##_base(const char *s, size_t n, unsigned base, T *out) \
+    { \
+        strictnum_detail_umax m = 0; \
+        int neg = 0; \
+        sn_status st = strictnum_detail_prep(s, n, base, out); \
+        if (st != SN_OK) return st; \
+        st = strictnum_detail_scan_signed(s, n, 0, base, SN_DETAIL_NATIVE_S_MAX(UT), &m, &neg); \
+        if (st != SN_OK) return st; \
+        *out = SN_DETAIL_MAKE_SIGNED(T, m, neg); \
+        return SN_OK; \
+    } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN(const char *s, size_t n, T *out) \
+    { return sn_parse_##TN##_base(s, n, 10u, out); } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN##_base_z(const char *s, unsigned base, T *out) \
+    { \
+        strictnum_detail_umax m = 0; \
+        int neg = 0; \
+        sn_status st; \
+        if (s == NULL || out == NULL || base < 2u || base > 36u) return SN_ERR_ARG; \
+        st = strictnum_detail_scan_signed(s, 0u, 1, base, SN_DETAIL_NATIVE_S_MAX(UT), &m, &neg); \
+        if (st != SN_OK) return st; \
+        *out = SN_DETAIL_MAKE_SIGNED(T, m, neg); \
+        return SN_OK; \
+    } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN##_z(const char *s, T *out) \
+    { return sn_parse_##TN##_base_z(s, 10u, out); }
+
+SN_DETAIL_DEFINE_NATIVE_U(size, size_t)
+SN_DETAIL_DEFINE_NATIVE_U(uint, unsigned int)
+SN_DETAIL_DEFINE_NATIVE_U(ulong, unsigned long)
+SN_DETAIL_DEFINE_NATIVE_S(int, int, unsigned int)
+SN_DETAIL_DEFINE_NATIVE_S(long, long, unsigned long)
+#undef SN_DETAIL_DEFINE_NATIVE_U
+#undef SN_DETAIL_DEFINE_NATIVE_S
+
+/* --- bounded parsing: [lo, hi] -------------------------------------------
+ * Parses with the type's own range first (so syntax errors win), then checks
+ * the caller's inclusive bound. Parameter names avoid `min` and `max`, which
+ * <windows.h> defines as macros. */
+#define SN_DETAIL_DEFINE_RANGE(TN, T) \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN##_base_range(const char *s, size_t n, unsigned base, T lo, T hi, T *out) \
+    { \
+        T v = 0; \
+        sn_status st; \
+        if (out == NULL || lo > hi) return SN_ERR_ARG; \
+        st = sn_parse_##TN##_base(s, n, base, &v); \
+        if (st != SN_OK) return st; \
+        if (v < lo || v > hi) return SN_ERR_RANGE; \
+        *out = v; \
+        return SN_OK; \
+    } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN##_range(const char *s, size_t n, T lo, T hi, T *out) \
+    { return sn_parse_##TN##_base_range(s, n, 10u, lo, hi, out); } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN##_base_range_z(const char *s, unsigned base, T lo, T hi, T *out) \
+    { \
+        T v = 0; \
+        sn_status st; \
+        if (out == NULL || lo > hi) return SN_ERR_ARG; \
+        st = sn_parse_##TN##_base_z(s, base, &v); \
+        if (st != SN_OK) return st; \
+        if (v < lo || v > hi) return SN_ERR_RANGE; \
+        *out = v; \
+        return SN_OK; \
+    } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN##_range_z(const char *s, T lo, T hi, T *out) \
+    { return sn_parse_##TN##_base_range_z(s, 10u, lo, hi, out); }
+
+SN_DETAIL_DEFINE_RANGE(i8, sn_i8)
+SN_DETAIL_DEFINE_RANGE(i16, sn_i16)
+SN_DETAIL_DEFINE_RANGE(i32, sn_i32)
+SN_DETAIL_DEFINE_RANGE(u8, sn_u8)
+SN_DETAIL_DEFINE_RANGE(u16, sn_u16)
+SN_DETAIL_DEFINE_RANGE(u32, sn_u32)
+#ifdef SN_HAVE_64
+SN_DETAIL_DEFINE_RANGE(i64, sn_i64)
+SN_DETAIL_DEFINE_RANGE(u64, sn_u64)
+#endif
+#undef SN_DETAIL_DEFINE_RANGE
+
+/* --- flags, error position and prefix scan ---------------------------------
+ * One scanner serves both the extended whole-input functions (prefix == 0)
+ * and the prefix functions (prefix != 0). It is kept separate from the strict
+ * core above, which stays as small as it can be. With flags == 0 and
+ * prefix == 0 it accepts exactly what the core accepts. */
+
+SN_DETAIL_FN int strictnum_detail_isspace(char c)
+{
+    return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r';
+}
+
+SN_DETAIL_FN sn_status strictnum_detail_scan_ex(const char *s, size_t n, unsigned base, unsigned flags,
+                                 int prefix, int is_signed, strictnum_detail_umax posmax,
+                                 strictnum_detail_umax *mag, int *neg, size_t *used, size_t *errpos)
+{
+    const strictnum_detail_umax b = SN_DETAIL_CAST(strictnum_detail_umax, base);
+    strictnum_detail_umax acc = 0, limit, cutoff;
+    unsigned cutlim;
+    int is_neg = 0, overflow = 0;
+    size_t i = 0, ds;
+
+    if (n == 0)
+        return SN_ERR_EMPTY;
+    if ((flags & SN_F_TRIM_SPACE) != 0u) {
+        while (i < n && strictnum_detail_isspace(s[i]))
+            ++i;
+        if (i == n)
+            return SN_ERR_EMPTY;
+    }
+    if (is_signed && s[i] == '-') {
+        is_neg = 1;
+        ++i;
+    } else if ((flags & SN_F_ALLOW_PLUS) != 0u && s[i] == '+') {
+        ++i;
+    }
+    ds = i;
+    limit = is_neg ? posmax + 1u : posmax;
+    cutoff = limit / b;
+    cutlim = SN_DETAIL_CAST(unsigned, limit % b);
+    for (; i < n; ++i) {
+        const int d = strictnum_detail_digit(SN_DETAIL_CAST(unsigned char, s[i]));
+        if (d < 0 || SN_DETAIL_CAST(unsigned, d) >= base)
+            break;
+        if (!overflow) {
+            if (acc > cutoff || (acc == cutoff && SN_DETAIL_CAST(unsigned, d) > cutlim))
+                overflow = 1;
+            else
+                acc = acc * b + SN_DETAIL_CAST(strictnum_detail_umax, d);
+        }
+    }
+    if (i == ds) {
+        *errpos = i;
+        return SN_ERR_SYNTAX;
+    }
+    if ((flags & SN_F_NO_LEADING_ZERO) != 0u && i - ds > 1u && s[ds] == '0') {
+        *errpos = ds;
+        return SN_ERR_SYNTAX;
+    }
+    if (!prefix) {
+        size_t j = i;
+        if ((flags & SN_F_TRIM_SPACE) != 0u) {
+            while (j < n && strictnum_detail_isspace(s[j]))
+                ++j;
+        }
+        if (j != n) {
+            *errpos = j;
+            return SN_ERR_SYNTAX;
+        }
+    }
+    if (overflow)
+        return SN_ERR_RANGE;
+    *mag = acc;
+    *neg = is_neg;
+    *used = i;
+    return SN_OK;
+}
+
+#define SN_DETAIL_DEFINE_EXT_S(TN, T, MAXV) \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN##_ex(const char *s, size_t n, unsigned base, unsigned flags, T *out, size_t *err_pos) \
+    { \
+        strictnum_detail_umax m = 0; \
+        int neg = 0; \
+        size_t used = 0, pos = 0; \
+        sn_status st = strictnum_detail_prep(s, n, base, out); \
+        if (st != SN_OK) return st; \
+        if ((flags & ~SN_DETAIL_F_ALL) != 0u) return SN_ERR_ARG; \
+        st = strictnum_detail_scan_ex(s, n, base, flags, 0, 1, MAXV, &m, &neg, &used, &pos); \
+        if (st == SN_ERR_SYNTAX && err_pos != NULL) *err_pos = pos; \
+        if (st != SN_OK) return st; \
+        *out = SN_DETAIL_MAKE_SIGNED(T, m, neg); \
+        return SN_OK; \
+    } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN##_ex_z(const char *s, unsigned base, unsigned flags, T *out, size_t *err_pos) \
+    { \
+        if (s == NULL) return SN_ERR_ARG; \
+        return sn_parse_##TN##_ex(s, strictnum_detail_zlen(s), base, flags, out, err_pos); \
+    } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_scan_##TN##_base(const char *s, size_t n, unsigned base, T *out, size_t *consumed) \
+    { \
+        strictnum_detail_umax m = 0; \
+        int neg = 0; \
+        size_t used = 0, pos = 0; \
+        sn_status st = strictnum_detail_prep(s, n, base, out); \
+        if (st != SN_OK) return st; \
+        if (consumed == NULL) return SN_ERR_ARG; \
+        st = strictnum_detail_scan_ex(s, n, base, 0u, 1, 1, MAXV, &m, &neg, &used, &pos); \
+        if (st != SN_OK) return st; \
+        *out = SN_DETAIL_MAKE_SIGNED(T, m, neg); \
+        *consumed = used; \
+        return SN_OK; \
+    } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_scan_##TN(const char *s, size_t n, T *out, size_t *consumed) \
+    { return sn_scan_##TN##_base(s, n, 10u, out, consumed); }
+
+#define SN_DETAIL_DEFINE_EXT_U(TN, T, MAXV) \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN##_ex(const char *s, size_t n, unsigned base, unsigned flags, T *out, size_t *err_pos) \
+    { \
+        strictnum_detail_umax m = 0; \
+        int neg = 0; \
+        size_t used = 0, pos = 0; \
+        sn_status st = strictnum_detail_prep(s, n, base, out); \
+        if (st != SN_OK) return st; \
+        if ((flags & ~SN_DETAIL_F_ALL) != 0u) return SN_ERR_ARG; \
+        st = strictnum_detail_scan_ex(s, n, base, flags, 0, 0, MAXV, &m, &neg, &used, &pos); \
+        if (st == SN_ERR_SYNTAX && err_pos != NULL) *err_pos = pos; \
+        if (st != SN_OK) return st; \
+        *out = SN_DETAIL_CAST(T, m); \
+        return SN_OK; \
+    } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_##TN##_ex_z(const char *s, unsigned base, unsigned flags, T *out, size_t *err_pos) \
+    { \
+        if (s == NULL) return SN_ERR_ARG; \
+        return sn_parse_##TN##_ex(s, strictnum_detail_zlen(s), base, flags, out, err_pos); \
+    } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_scan_##TN##_base(const char *s, size_t n, unsigned base, T *out, size_t *consumed) \
+    { \
+        strictnum_detail_umax m = 0; \
+        int neg = 0; \
+        size_t used = 0, pos = 0; \
+        sn_status st = strictnum_detail_prep(s, n, base, out); \
+        if (st != SN_OK) return st; \
+        if (consumed == NULL) return SN_ERR_ARG; \
+        st = strictnum_detail_scan_ex(s, n, base, 0u, 1, 0, MAXV, &m, &neg, &used, &pos); \
+        if (st != SN_OK) return st; \
+        *out = SN_DETAIL_CAST(T, m); \
+        *consumed = used; \
+        return SN_OK; \
+    } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_scan_##TN(const char *s, size_t n, T *out, size_t *consumed) \
+    { return sn_scan_##TN##_base(s, n, 10u, out, consumed); }
+
+SN_DETAIL_DEFINE_EXT_S(i8, sn_i8, SN_DETAIL_I8_MAX)
+SN_DETAIL_DEFINE_EXT_S(i16, sn_i16, SN_DETAIL_I16_MAX)
+SN_DETAIL_DEFINE_EXT_S(i32, sn_i32, SN_DETAIL_I32_MAX)
+SN_DETAIL_DEFINE_EXT_U(u8, sn_u8, SN_DETAIL_U8_MAX)
+SN_DETAIL_DEFINE_EXT_U(u16, sn_u16, SN_DETAIL_U16_MAX)
+SN_DETAIL_DEFINE_EXT_U(u32, sn_u32, SN_DETAIL_U32_MAX)
+#ifdef SN_HAVE_64
+SN_DETAIL_DEFINE_EXT_S(i64, sn_i64, SN_DETAIL_I64_MAX)
+SN_DETAIL_DEFINE_EXT_U(u64, sn_u64, SN_DETAIL_U64_MAX)
+#endif
+#undef SN_DETAIL_DEFINE_EXT_S
+#undef SN_DETAIL_DEFINE_EXT_U
+
+/* --- C++ overloads ----------------------------------------------------- */
+#if defined(__cplusplus) && !defined(STRICTNUM_NO_OVERLOADS)
+#  define SN_DETAIL_DEFINE_OVERLOADS(TN, T) \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse(const char *s, size_t n, T *out) \
+    { return sn_parse_##TN(s, n, out); } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse(const char *s, size_t n, unsigned base, T *out) \
+    { return sn_parse_##TN##_base(s, n, base, out); } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_z(const char *s, T *out) \
+    { return sn_parse_##TN##_z(s, out); } \
+    SN_NODISCARD SN_DETAIL_FN sn_status sn_parse_z(const char *s, unsigned base, T *out) \
+    { return sn_parse_##TN##_base_z(s, base, out); }
+SN_DETAIL_DEFINE_OVERLOADS(i8, sn_i8)
+SN_DETAIL_DEFINE_OVERLOADS(i16, sn_i16)
+SN_DETAIL_DEFINE_OVERLOADS(i32, sn_i32)
+SN_DETAIL_DEFINE_OVERLOADS(u8, sn_u8)
+SN_DETAIL_DEFINE_OVERLOADS(u16, sn_u16)
+SN_DETAIL_DEFINE_OVERLOADS(u32, sn_u32)
+#  ifdef SN_HAVE_64
+SN_DETAIL_DEFINE_OVERLOADS(i64, sn_i64)
+SN_DETAIL_DEFINE_OVERLOADS(u64, sn_u64)
+#  endif
+#  undef SN_DETAIL_DEFINE_OVERLOADS
+#endif
+
+/* --- C11 type-generic macros ------------------------------------------- */
+#if !defined(__cplusplus) && defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && \
+    !defined(STRICTNUM_NO_GENERIC)
+#  ifdef SN_HAVE_64
+#    define SN_PARSE(s, n, out) _Generic((out), \
+        sn_i8 *: sn_parse_i8, sn_i16 *: sn_parse_i16, sn_i32 *: sn_parse_i32, sn_i64 *: sn_parse_i64, \
+        sn_u8 *: sn_parse_u8, sn_u16 *: sn_parse_u16, sn_u32 *: sn_parse_u32, sn_u64 *: sn_parse_u64)((s), (n), (out))
+#    define SN_PARSE_Z(s, out) _Generic((out), \
+        sn_i8 *: sn_parse_i8_z, sn_i16 *: sn_parse_i16_z, sn_i32 *: sn_parse_i32_z, sn_i64 *: sn_parse_i64_z, \
+        sn_u8 *: sn_parse_u8_z, sn_u16 *: sn_parse_u16_z, sn_u32 *: sn_parse_u32_z, sn_u64 *: sn_parse_u64_z)((s), (out))
+#  else
+#    define SN_PARSE(s, n, out) _Generic((out), \
+        sn_i8 *: sn_parse_i8, sn_i16 *: sn_parse_i16, sn_i32 *: sn_parse_i32, \
+        sn_u8 *: sn_parse_u8, sn_u16 *: sn_parse_u16, sn_u32 *: sn_parse_u32)((s), (n), (out))
+#    define SN_PARSE_Z(s, out) _Generic((out), \
+        sn_i8 *: sn_parse_i8_z, sn_i16 *: sn_parse_i16_z, sn_i32 *: sn_parse_i32_z, \
+        sn_u8 *: sn_parse_u8_z, sn_u16 *: sn_parse_u16_z, sn_u32 *: sn_parse_u32_z)((s), (out))
+#  endif
+#endif
 
 #ifdef SN_DETAIL_CLANG_UBU
 #  pragma clang diagnostic pop
@@ -562,6 +1051,9 @@ SN_DETAIL_DEFINE_Z_WRAPPERS(u64, sn_u64)
 #  undef SN_DETAIL_U64_MAX
 #  undef SN_DETAIL_I64_MAX
 #endif
+#undef SN_DETAIL_NATIVE_U_MAX
+#undef SN_DETAIL_NATIVE_S_MAX
+#undef SN_DETAIL_F_ALL
 #undef SN_DETAIL_MAKE_SIGNED
 
 #endif /* STRICTNUM_H */

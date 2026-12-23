@@ -1,4 +1,4 @@
-# Migrating from `atoi`, `strtol`, `sscanf` and `std::from_chars`
+# Migrating from `atoi`, `strtol`, `sscanf`, `strtonum`, GLib and `std::from_chars`
 
 Every program on this page marked **run** is compiled and executed by
 `sh tests/check_docs.sh` (CI job `static-analysis` and `tests/run_all.sh`).
@@ -14,7 +14,8 @@ described here is checked, not just written down.
 | `strtoul(s, &end, 10)` | Accepts `"-1"` and returns a huge value with no error | `sn_parse_u32_z` / `sn_parse_u64_z`: a `-` is a syntax error |
 | `sscanf(s, "%d", &v)` | Partial matches; overflow is undefined behaviour | `sn_parse_i32_z` |
 | `std::stoi` | Throws; accepts leading whitespace and trailing text | `sn_parse_i32_z` (no exceptions) |
-| `std::from_chars` | Parses a prefix; you must check the end pointer yourself | See [When `from_chars` is the better tool](#when-stdfrom_chars-is-the-better-tool) |
+| `std::from_chars` | Parses a prefix; you must check the end pointer yourself | `sn_parse_<type>`, or `sn_scan_<type>` for a prefix; see [When `from_chars` is the better tool](#when-stdfrom_chars-is-the-better-tool) |
+| `strtonum(s, lo, hi, &errstr)` (OpenBSD, `libbsd`), NetBSD `strtoi`, GLib `g_ascii_string_to_*` | Already whole-input with bounds, but tied to a platform or a library, to `long long`/64-bit results, and to its own error reporting | `sn_parse_<type>_range_z(s, lo, hi, &v)`; see [section 6](#6-from-strtonum-netbsd-strtoi-and-glib) |
 
 ## 1. Replacing `atoi`
 
@@ -391,6 +392,49 @@ int main(void)
     if (index_from_text("2", 3, &idx) != 0 || idx != 2u) return 1;
     if (index_from_text("3", 3, &idx) == 0) return 1;     /* valid u32, past the end */
     printf("domain rules applied after parsing\n");
+    return 0;
+}
+```
+
+When the domain rule is a plain interval, put it in the call instead: the
+bounded parsers report a value outside `[lo, hi]` as `SN_ERR_RANGE`, so there
+is no second check to forget (see section 6). Rules that are not an interval
+(a multiple of 8, a member of a set, a bound that depends on other data) still
+belong after the parse, as above.
+
+## 6. From `strtonum`, NetBSD `strtoi` and GLib
+
+These functions already combine whole-input parsing with caller-supplied
+bounds, which is exactly what `sn_parse_<type>_range_z` does. The differences
+are mostly about reach: `strtonum` (OpenBSD, available on Linux through
+`libbsd`) is base 10 and returns `long long`; NetBSD's `strtoi` and `strtou`
+are BSD-only; GLib's `g_ascii_string_to_signed` and
+`g_ascii_string_to_unsigned` take a base, a minimum and a maximum but need
+GLib and a `GError`. strictnum gives the same shape with exact-width output
+types, any base from 2 to 36, five statuses instead of a message, and no
+dependency. Check the documentation of the function you are replacing for how
+it treats leading whitespace and a leading sign; strictnum accepts neither
+unless you pass the `_ex` flags (`SN_F_TRIM_SPACE`, `SN_F_ALLOW_PLUS`).
+
+```c run
+#include <stdio.h>
+#include "strictnum.h"
+
+int main(void)
+{
+    sn_u16 port = 0;
+    sn_i32 temp = 0;
+
+    /* strtonum("8080", 1, 65535, &errstr) */
+    if (sn_parse_u16_range_z("8080", 1u, 65535u, &port) != SN_OK || port != 8080u) return 1;
+    if (sn_parse_u16_range_z("0", 1u, 65535u, &port) != SN_ERR_RANGE) return 1;
+    if (sn_parse_u16_range_z("65536", 1u, 65535u, &port) != SN_ERR_RANGE) return 1;
+    if (sn_parse_u16_range_z("80x", 1u, 65535u, &port) != SN_ERR_SYNTAX) return 1;
+
+    /* a signed interval, base 16 (g_ascii_string_to_signed(s, 16, -128, 127, ...)) */
+    if (sn_parse_i32_base_range_z("-80", 16u, -128, 127, &temp) != SN_OK || temp != -128) return 1;
+    if (sn_parse_i32_base_range_z("80", 16u, -128, 127, &temp) != SN_ERR_RANGE) return 1;
+    printf("bounded parsing behaves as documented\n");
     return 0;
 }
 ```

@@ -46,6 +46,14 @@ stage 'Strict C99 differential/property suite'
 run "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -Werror -I"$ROOT" "$ROOT/tests/test_strictnum.c" -o "$BUILD/test_strictnum"
 run "$BUILD/test_strictnum"
 
+stage 'Extended API (range, platform types, flags, prefix scan, generic macros)'
+run "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -Werror -I"$ROOT" "$ROOT/tests/test_extended.c" -o "$BUILD/test_extended"
+run "$BUILD/test_extended"
+run "$CC" -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -I"$ROOT" "$ROOT/tests/test_extended.c" -o "$BUILD/test_extended_c11"
+run "$BUILD/test_extended_c11"
+run "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -Werror -DSTRICTNUM_NO_64 -I"$ROOT" "$ROOT/tests/test_extended.c" -o "$BUILD/test_extended_no64"
+run "$BUILD/test_extended_no64"
+
 cat > "$BUILD/analyzer_probe.c" <<'C'
 int main(void) { return 0; }
 C
@@ -66,13 +74,17 @@ run "$BUILD/test_c99_no_stdint_no64"
 stage 'C89 fallback, 32-bit APIs only'
 run "$CC" -std=c89 -pedantic-errors -Wall -Wextra -Werror -DSTRICTNUM_NO_STDINT -DSTRICTNUM_NO_64 -I"$ROOT" "$ROOT/tests/test_portable.c" -o "$BUILD/test_c89_no64"
 run "$BUILD/test_c89_no64"
+run "$CC" -std=c89 -pedantic-errors -Wall -Wextra -Werror -DSTRICTNUM_NO_STDINT -DSTRICTNUM_NO_64 -I"$ROOT" "$ROOT/tests/test_extended.c" -o "$BUILD/test_ext_c89_no64"
+run "$BUILD/test_ext_c89_no64"
 stage 'Forced non-ASCII letter-table fallback'
 run "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -Werror -DSTRICTNUM_TEST_FORCE_NONASCII_DIGITS -I"$ROOT" "$ROOT/tests/test_portable.c" -o "$BUILD/test_digit_fallback"
 run "$BUILD/test_digit_fallback"
 
-stage 'C89 compiler-extension path with long long'
-run "$CC" -std=c89 -Wall -Wextra -Wpedantic -Werror -Wno-long-long -DSTRICTNUM_NO_STDINT -DSTRICTNUM_USE_LONG_LONG -I"$ROOT" "$ROOT/tests/test_portable.c" -o "$BUILD/test_c89_ll"
+stage 'C89 compiler-extension path with long long (no -Wno-long-long needed)'
+run "$CC" -std=c89 -Wall -Wextra -Wpedantic -Werror -DSTRICTNUM_NO_STDINT -DSTRICTNUM_USE_LONG_LONG -I"$ROOT" "$ROOT/tests/test_portable.c" -o "$BUILD/test_c89_ll"
 run "$BUILD/test_c89_ll"
+run "$CC" -std=c89 -Wall -Wextra -Wpedantic -Werror -DSTRICTNUM_NO_STDINT -DSTRICTNUM_USE_LONG_LONG -I"$ROOT" "$ROOT/tests/test_extended.c" -o "$BUILD/test_ext_c89_ll"
+run "$BUILD/test_ext_c89_ll"
 
 stage 'C89 native-long 64-bit fallback (when long is exactly 64-bit)'
 cat > "$BUILD/probe_long64.c" <<'C'
@@ -121,6 +133,8 @@ CPP
 for standard in c++98 c++11 c++14 c++17; do
     run "$CXX" "-std=$standard" -O2 -Wall -Wextra -Werror -I"$ROOT" -x c++ "$ROOT/tests/test_portable.c" -o "$BUILD/portable_$standard"
     run "$BUILD/portable_$standard"
+    run "$CXX" "-std=$standard" -O2 -Wall -Wextra -Werror -I"$ROOT" -x c++ "$ROOT/tests/test_extended.c" -o "$BUILD/extended_$standard"
+    run "$BUILD/extended_$standard"
 done
 stage 'C++ reserved-identifier diagnostics'
 if command -v clang++ >/dev/null 2>&1; then
@@ -151,7 +165,9 @@ run "$BUILD/multi_tu_cpp"
 stage 'C++98 fallback configurations'
 run "$CXX" -std=c++98 -pedantic-errors -Wall -Wextra -Werror -DSTRICTNUM_NO_STDINT -DSTRICTNUM_NO_64 -I"$ROOT" -x c++ "$ROOT/tests/test_portable.c" -o "$BUILD/portable_cpp98_no64"
 run "$BUILD/portable_cpp98_no64"
-run "$CXX" -std=c++98 -Wall -Wextra -Wpedantic -Werror -Wno-long-long -DSTRICTNUM_NO_STDINT -DSTRICTNUM_USE_LONG_LONG -I"$ROOT" -x c++ "$ROOT/tests/test_portable.c" -o "$BUILD/portable_cpp98_ll"
+run "$CXX" -std=c++98 -pedantic-errors -Wall -Wextra -Werror -DSTRICTNUM_NO_STDINT -DSTRICTNUM_NO_64 -I"$ROOT" -x c++ "$ROOT/tests/test_extended.c" -o "$BUILD/extended_cpp98_no64"
+run "$BUILD/extended_cpp98_no64"
+run "$CXX" -std=c++98 -Wall -Wextra -Wpedantic -Werror -DSTRICTNUM_NO_STDINT -DSTRICTNUM_USE_LONG_LONG -I"$ROOT" -x c++ "$ROOT/tests/test_portable.c" -o "$BUILD/portable_cpp98_ll"
 run "$BUILD/portable_cpp98_ll"
 stage 'C++98 native-long 64-bit fallback (when long is exactly 64-bit)'
 cat > "$BUILD/probe_cpp98_long64.cpp" <<'CPP'
@@ -187,6 +203,19 @@ for pair in 'c++20 c++2a' 'c++23 c++2b'; do
     fi
 done
 
+cat > "$BUILD/gcc_san_probe.c" <<'C'
+int main(void) { return 0; }
+C
+if "$CC" -fsanitize=address,undefined "$BUILD/gcc_san_probe.c" -o "$BUILD/gcc_san_probe" >/dev/null 2>&1 && "$BUILD/gcc_san_probe" >/dev/null 2>&1; then
+    stage 'Extended API under the default compiler with ASan/UBSan (over-read and overflow checks)'
+    run "$CC" -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I"$ROOT" "$ROOT/tests/test_extended.c" -o "$BUILD/test_extended_san"
+    run "$BUILD/test_extended_san"
+fi
+
+stage 'Must-use status and header-version mismatch trap'
+run_optional nodiscard sh "$ROOT/tests/test_nodiscard.sh"
+run sh "$ROOT/tests/test_version_trap.sh"
+
 stage 'Documentation examples'
 run sh "$ROOT/tests/check_docs.sh"
 stage 'Release metadata consistency'
@@ -216,6 +245,7 @@ run sh "$ROOT/tests/check_api_docs.sh"
 
 stage 'Benchmark harness builds and implementations agree (no timings kept)'
 run_optional cxx17 sh "$ROOT/tests/run_benchmark.sh" --quick
+run_optional c11 sh "$ROOT/tests/run_benchmark.sh" --c --quick
 
 stage 'Public API inventory matches docs/api-inventory.txt'
 run sh "$ROOT/tests/api_inventory.sh" --check
@@ -225,7 +255,7 @@ run_optional unsupported sh "$ROOT/tests/test_unsupported.sh"
 
 if command -v cmake >/dev/null 2>&1; then
     stage 'CMake install/export consumer test'
-    run cmake -S "$ROOT" -B "$BUILD/cmake-build" -DCMAKE_INSTALL_PREFIX="$BUILD/cmake-install"
+    run cmake -S "$ROOT" -B "$BUILD/cmake-build" -DCMAKE_INSTALL_PREFIX="$BUILD/cmake-install" -DSTRICTNUM_BUILD_FFI=ON
     run cmake --build "$BUILD/cmake-build" --parallel
     run ctest --test-dir "$BUILD/cmake-build" --output-on-failure
     run cmake --install "$BUILD/cmake-build"
@@ -277,6 +307,8 @@ stage 'Install, relocation and platform-path matrix'
 run_optional cmake sh "$ROOT/tests/test_install.sh"
 stage 'Source embedding: FetchContent and add_subdirectory'
 run_optional cmake sh "$ROOT/tests/test_cmake_integration.sh"
+stage 'Meson install and subproject'
+run_optional meson sh "$ROOT/tests/test_meson.sh"
 
 if command -v clang >/dev/null 2>&1; then
     cat > "$BUILD/sanitizer_probe.c" <<'C'
@@ -288,6 +320,8 @@ C
         run "$BUILD/test_clang_san"
         run clang -std=c99 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I"$ROOT" "$ROOT/tests/test_vectors.c" -o "$BUILD/test_vectors_san"
         run "$BUILD/test_vectors_san" "$VECTORS"
+        run clang -std=c11 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -I"$ROOT" "$ROOT/tests/test_extended.c" -o "$BUILD/test_extended_clang_san"
+        run "$BUILD/test_extended_clang_san"
         # The test PRNG intentionally uses defined unsigned modulo arithmetic.
         # Keep signed overflow, invalid shifts, divide-by-zero and conversion
         # diagnostics enabled while suppressing those two intentional cases.
@@ -315,12 +349,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) { (void)data; (void
 C
     if clang -std=c99 -fsanitize=fuzzer,address,undefined "$BUILD/fuzzer_probe.c" -o "$BUILD/fuzzer_probe" >/dev/null 2>&1; then
         run clang -std=c99 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=fuzzer,address,undefined -I"$ROOT" "$ROOT/tests/fuzz_strictnum.c" -o "$BUILD/fuzz_strictnum"
+        run clang -std=c99 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=fuzzer,address,undefined -I"$ROOT" "$ROOT/tests/fuzz_extended.c" -o "$BUILD/fuzz_extended"
         echo "== Semantic libFuzzer campaign ($FUZZ_RUNS executions; max input 256 bytes) =="
         mkdir -p "$BUILD/fuzz_corpus"
         if [ -d "$ROOT/tests/fuzz_corpus" ]; then
             cp -R "$ROOT/tests/fuzz_corpus/." "$BUILD/fuzz_corpus/"
         fi
         run "$BUILD/fuzz_strictnum" -verbosity=0 -seed="$FUZZ_SEED" -max_len=256 -runs="$FUZZ_RUNS" -rss_limit_mb=512 -timeout=5 "$BUILD/fuzz_corpus"
+        mkdir -p "$BUILD/fuzz_corpus_ext"
+        run "$BUILD/fuzz_extended" -verbosity=0 -seed="$FUZZ_SEED" -max_len=256 -runs="$FUZZ_RUNS" -rss_limit_mb=512 -timeout=5 "$BUILD/fuzz_corpus_ext"
     elif [ "${REQUIRE_FUZZER:-0}" = 1 ]; then
         echo 'ERROR: libFuzzer runtime unavailable (REQUIRE_FUZZER=1)' >&2
         exit 1

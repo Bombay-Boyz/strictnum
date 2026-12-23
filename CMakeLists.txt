@@ -33,6 +33,19 @@ else()
 endif()
 option(STRICTNUM_INSTALL "Install strictnum and its CMake package" ${_strictnum_default_install})
 option(STRICTNUM_BUILD_TESTS "Build strictnum's CTest tests" ${_strictnum_default_tests})
+# Follows STRICTNUM_BUILD_TESTS, so -DSTRICTNUM_BUILD_TESTS=OFF (as the Conan and
+# vcpkg recipes use) also leaves the examples out.
+option(STRICTNUM_BUILD_EXAMPLES "Build and test the shipped examples (examples/)" ${STRICTNUM_BUILD_TESTS})
+option(STRICTNUM_BUILD_FFI
+    "Build the optional extern-linkage library for language bindings (ffi/)" OFF)
+
+# Header configuration macros as CMake options. They become INTERFACE compile
+# definitions of the strictnum target, so every consumer of the target sees the
+# same configuration (and an installed package carries it).
+option(STRICTNUM_NO_64 "Define STRICTNUM_NO_64: omit the 64-bit API" OFF)
+option(STRICTNUM_NO_STDINT "Define STRICTNUM_NO_STDINT: derive types from <limits.h>" OFF)
+option(STRICTNUM_USE_LONG_LONG "Define STRICTNUM_USE_LONG_LONG (with NO_STDINT: long long for 64-bit)" OFF)
+option(STRICTNUM_NO_NODISCARD "Define STRICTNUM_NO_NODISCARD: do not mark parsers as must-use" OFF)
 
 add_library(strictnum INTERFACE)
 add_library(strictnum::strictnum ALIAS strictnum)
@@ -41,6 +54,34 @@ target_include_directories(strictnum INTERFACE
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/strictnum>
 )
+foreach(_strictnum_macro NO_64 NO_STDINT USE_LONG_LONG NO_NODISCARD)
+    if(STRICTNUM_${_strictnum_macro})
+        target_compile_definitions(strictnum INTERFACE STRICTNUM_${_strictnum_macro})
+    endif()
+endforeach()
+
+# Optional library with a stable C ABI for language bindings (ctypes, cffi,
+# bindgen, cgo, ...). strictnum.h has internal linkage on purpose, so it cannot
+# be called through an FFI; this compiles it once with exported entry points.
+if(STRICTNUM_BUILD_FFI)
+    add_library(strictnum_ffi ffi/strictnum_ffi.c)
+    add_library(strictnum::ffi ALIAS strictnum_ffi)
+    set_target_properties(strictnum_ffi PROPERTIES
+        EXPORT_NAME ffi
+        C_VISIBILITY_PRESET hidden
+        C_STANDARD 99
+        C_STANDARD_REQUIRED ON
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_include_directories(strictnum_ffi PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/ffi>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/strictnum>)
+    target_link_libraries(strictnum_ffi PRIVATE strictnum)
+    target_compile_definitions(strictnum_ffi PRIVATE STRICTNUM_FFI_BUILD)
+    if(BUILD_SHARED_LIBS)
+        target_compile_definitions(strictnum_ffi PUBLIC STRICTNUM_FFI_SHARED)
+    endif()
+endif()
 
 if(STRICTNUM_INSTALL)
     # The CMake package is architecture independent (header only), so it goes
@@ -55,6 +96,16 @@ if(STRICTNUM_INSTALL)
     # `#include <strictnum/strictnum.h>` (with the prefix include directory
     # on the search path) work.
     install(FILES strictnum.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/strictnum")
+    if(STRICTNUM_BUILD_FFI)
+        # The FFI library is architecture specific, so it is installed on its
+        # own and is not part of the (architecture-independent) CMake package.
+        install(TARGETS strictnum_ffi
+            ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+            LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+            RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+        install(FILES ffi/strictnum_ffi.h
+            DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/strictnum")
+    endif()
 
     # Relocatable pkg-config file: express the prefix and the include
     # directory as paths relative to the installed .pc file and to the prefix,
@@ -114,7 +165,12 @@ if(STRICTNUM_INSTALL)
     )
 endif()
 
-if(STRICTNUM_BUILD_TESTS)
+if(STRICTNUM_BUILD_TESTS OR STRICTNUM_BUILD_EXAMPLES)
     enable_testing()
+endif()
+if(STRICTNUM_BUILD_TESTS)
     add_subdirectory(tests)
+endif()
+if(STRICTNUM_BUILD_EXAMPLES)
+    add_subdirectory(examples)
 endif()

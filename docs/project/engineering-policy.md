@@ -94,6 +94,7 @@ scope, (3) an owner, and (4) a review trigger. The complete list:
 |---|---|---|---|
 | `strictnum.h`, implementation region | clang `-Wunsafe-buffer-usage` | A pointer+length API must index its input; each access is bounded by the caller-supplied length. Scoped with `push`/`pop`; only active on Clang versions that know the warning. | each LLVM major, or if bounds-annotation support lands |
 | `strictnum.h`, implementation region (C++ with GCC only) | `-Wuseless-cast` | Generic casts are required in some integer models and redundant in others. Scoped with `push`/`pop`. | if the integer-model derivation is simplified |
+| `strictnum.h`, 64-bit `long long` typedefs (GCC and Clang, only with `STRICTNUM_NO_STDINT` and `STRICTNUM_USE_LONG_LONG`) | `-Wlong-long` (and `__extension__` on the typedefs) | `long long` is a deliberate, opt-in C89 extension; the user asked for it with `STRICTNUM_USE_LONG_LONG`, so the header must not warn about it. Scoped with `push`/`pop` around the typedefs; verified without `-Wno-long-long` in `tests/run_all.sh`. | if the extension path is removed |
 | `.clang-tidy` | `bugprone-easily-swappable-parameters` | Internal helper with a single caller pattern; public order is documented and fully covered by vectors. | if a public function gains swappable parameters |
 | `.clang-tidy` | `bugprone-macro-parentheses` | Macro arguments are a type name and a pasted token; they cannot be parenthesized. | never (structural) |
 | `.clang-tidy` | `cert-err33-c` | Ignored `printf`/`fprintf` results in example programs; no library code is affected. | if examples gain recoverable I/O |
@@ -101,6 +102,26 @@ scope, (3) an owner, and (4) a review trigger. The complete list:
 | shell scripts (inline) | `SC2317`, `SC2086` | Functions invoked through `trap`; deliberate word-list variable. Marked at the line. | with the script |
 
 Owner of all entries: the project maintainers.
+
+### Coverage and mutation testing
+
+Test counts say little about whether the tests would notice a regression, so
+two measurements back them:
+
+- **Coverage** (`tests/run_coverage.sh`, CI job `coverage`): line and function
+  coverage of `strictnum.h`, merged across the configuration matrix (C89 without
+  stdint, the `long long` extension, the non-ASCII letter table, 64-bit on and
+  off, C and C++). The floors are line 100%, function 100% and a branch floor
+  that only ever moves up (95% when introduced; compiler-generated branches in
+  macro-expanded code make 100% unrealistic). A change that lowers coverage must
+  add tests, not lower the floor.
+- **Mutation testing** (`tests/mutate.py`, CI job `mutation`, weekly and on
+  demand, report only): every operator and constant in the implementation is
+  changed one at a time and the fast tests must fail. A surviving mutant is
+  either added to the `EQUIVALENT` list in the script with a written reason, or
+  it exposes a missing test and the test is written. The last full run found two
+  real gaps (an over-read of the byte after the given length, and the whitespace
+  set), both now covered by `tests/test_extended.c`.
 
 ## 4. Secure-development checklist
 
@@ -113,4 +134,4 @@ For contributors changing the header:
 - [ ] Public surface change: `api_inventory.sh --update` and a changelog entry.
 
 Caller responsibilities (what the library cannot check) are in
-[`security.md`](security.md).
+[`security.md`](../security.md).

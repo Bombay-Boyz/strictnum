@@ -10,4 +10,4 @@
 - [ ] Public API changed: `sh tests/api_inventory.sh --update` run and the diff explained
 - [ ] `CHANGELOG.md` updated (with a **Migration** note if behaviour or installed layout changed)
 - [ ] Version impact (patch / minor / major, see `docs/stability.md`):
-- [ ] Any new suppression is registered in `docs/engineering-policy.md` with a rationale
+- [ ] Any new suppression is registered in `docs/project/engineering-policy.md` with a rationale

@@ -2,7 +2,7 @@
 # which treats every remaining finding as an error.
 #
 # Every disabled check below carries a rationale; see "Suppressions" in
-# docs/engineering-policy.md for the policy (rationale, scope, owner, review).
+# docs/project/engineering-policy.md for the policy (rationale, scope, owner, review).
 #
 #   bugprone-easily-swappable-parameters
 #       Fires on internal strictnum_detail_* helpers whose argument order is

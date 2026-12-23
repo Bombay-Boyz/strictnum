@@ -25,11 +25,17 @@ source of bugs in code that parses numbers.
    the `_z` and length forms are separate functions: a length that came from a
    failed call cannot accidentally select "scan to NUL". The pattern:
 
-   ```c
+   Reading into a fixed buffer has a second trap: if the input is longer than
+   the buffer, `fread` stops at the end of the buffer and the rest is never
+   seen, so a parse of the buffer would silently accept a *prefix* of the
+   field. Size the buffer larger than the longest valid field and treat a full
+   buffer as "too long":
+
+   ```c run
    #include <stdio.h>
    #include "strictnum.h"
 
-   /* Read at most sizeof buf bytes, check for failure, THEN use the length. */
+   /* A u32 needs at most 10 digits; 16 bytes leaves room to notice overflow. */
    static int read_u32(FILE *fp, sn_u32 *out)
    {
        char buf[16];
@@ -37,14 +43,45 @@ source of bugs in code that parses numbers.
 
        if (ferror(fp))
            return -1;                       /* never parse after a failed read */
+       if (got == sizeof buf)
+           return -1;                       /* buffer full: input may be longer */
        return sn_parse_u32(buf, got, out) == SN_OK ? 0 : -1;
+   }
+
+   int main(void)
+   {
+       sn_u32 v = 777;
+       FILE *f;
+
+       f = tmpfile();
+       if (f == NULL) return 0;             /* no temporary files here: skip */
+       fputs("4294967295", f);
+       rewind(f);
+       if (read_u32(f, &v) != 0 || v != 4294967295u) return 1;
+       fclose(f);
+
+       /* Longer than the buffer: must be rejected, never truncated to a prefix
+        * (the first 16 bytes here are all zeros, which would parse as 0). */
+       v = 777;
+       f = tmpfile();
+       if (f == NULL) return 0;
+       fputs("0000000000000000042", f);
+       rewind(f);
+       if (read_u32(f, &v) == 0 || v != 777u) return 1;
+       fclose(f);
+       return 0;
    }
    ```
 
-4. **Bound the input length at the application boundary.** Reject or truncate
-   oversized fields before parsing. The parser is linear in the input length,
-   but your protocol should not hand it megabytes for a 5-digit field. A
-   64-bit value never needs more than 64 characters (binary) plus a sign.
+4. **Bound the input length at the application boundary, and reject, never
+   truncate.** Refuse oversized fields before parsing: cutting a field short
+   and parsing the first part accepts a different number than the one that was
+   sent (see item 3). The parser is linear in the input length, but your
+   protocol should not hand it megabytes for a 5-digit field. A canonical
+   64-bit value needs at most 64 characters (binary) plus a sign. Leading zeros
+   are accepted and may make a valid number longer than that, so a bounded
+   reader will also reject some zero-padded values; that is a policy choice for
+   the application, not a parser error.
 
 5. **Apply domain constraints after parsing.** A successful parse proves the
    text is a valid integer of the chosen type, nothing more. It does not make

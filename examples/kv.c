@@ -1,14 +1,22 @@
+/* SPDX-License-Identifier: MIT */
 /* Read strict "key=value" records from stdin and parse typed values.
  *
  *   printf 'workers=8\ntimeout_ms=2500\nmask=ff\noffset=-42\n' | ./kv
  *
  * The reader counts bytes itself, rejects embedded NUL bytes, drains
  * overlong physical lines, handles CRLF, and reports stream errors.
+ *
+ * Notes for readers comparing this with max_lines.c:
+ *  - This reader rejects an embedded NUL itself so it can report it with its
+ *    own message; max_lines.c lets the parser reject it. Both are correct.
+ *  - mask is parsed in base 16 WITHOUT a prefix: "ff" is accepted and "0xff"
+ *    is a syntax error, because strictnum never infers a prefix. See
+ *    hexmask.c for a program that accepts an optional 0x explicitly.
  */
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
-#include "../strictnum.h"
+#include "strictnum.h"
 
 #define LINE_CAP 256u
 

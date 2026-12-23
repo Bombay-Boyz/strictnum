@@ -3,7 +3,7 @@
 ## Supported versions
 
 Only the latest released version (the latest minor release of the latest major
-version) receives security fixes; see [`docs/stability.md`](docs/stability.md) and [`docs/maintenance.md`](docs/maintenance.md).
+version) receives security fixes; see [`docs/stability.md`](docs/stability.md) and [`docs/project/maintenance.md`](docs/project/maintenance.md).
 
 ## Reporting a vulnerability
 
@@ -11,7 +11,7 @@ Please do not open a public issue for a suspected vulnerability. Use GitHub's
 private vulnerability reporting ("Security" tab, "Report a vulnerability") on
 this repository. Include the input, build configuration and compiler that
 reproduce the problem. This is a best-effort project with no guaranteed response
-time; see [`docs/maintenance.md`](docs/maintenance.md) for what to expect.
+time; see [`docs/project/maintenance.md`](docs/project/maintenance.md) for what to expect.
 
 ## Scope
 

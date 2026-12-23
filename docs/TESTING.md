@@ -42,6 +42,55 @@ on the native Unix matrix.
 A local skip is not evidence that a platform passed. The corresponding CI job
 must run before claiming that target is verified.
 
+## The additive API
+
+`tests/test_extended.c` covers everything beyond the 32 strict parsers:
+bounded parsing, platform types, flags and error positions, prefix scans, the
+C++ overloads and the C11 macros. It is written in the common subset of C89 and
+C++98 and runs in every language mode. Its checks are of four kinds: the
+extended entry points are compared with the strict core on random input (with
+no flags they must accept exactly what the core accepts); error positions and
+prefix lengths are compared with a deliberately naive separate scanner; flags
+and boundaries are checked against hand-written tables; and a differential
+check proves that **no byte after the given length is ever read**, by changing
+the byte after a prefix and requiring an unchanged result (the test also runs
+under AddressSanitizer). `tests/test_ffi.c` checks the extern-linkage wrappers
+without including the header, as a binding would see them. `tests/test_nodiscard.sh`
+proves that an ignored status draws a warning and that the opt-out works, and
+`tests/test_version_trap.sh` proves that two different header versions in one
+translation unit are reported.
+
+## Coverage and mutation testing
+
+```sh
+sh tests/run_coverage.sh        # line/function/branch coverage of strictnum.h, floors enforced
+python3 tests/mutate.py --sample 80   # does the suite notice deliberate bugs?
+```
+
+Coverage is merged across the whole configuration matrix (needs GCC and
+`gcovr`); line and function coverage must be 100% and the branch floor only
+moves up. `tests/mutate.py` changes one operator or constant of the
+implementation at a time and checks that a test fails; survivors are reviewed
+(see [`project/engineering-policy.md`](project/engineering-policy.md)). The
+coverage job gates a release; the mutation job reports.
+
+## Reproducing CI locally
+
+`.devcontainer/Dockerfile` contains every tool the runner and the analysis
+script can use (GCC and Clang, multilib for 32-bit, qemu-user, clang-tidy,
+cppcheck, shellcheck, CMake, Meson, gcovr, TinyCC, cross compilers):
+
+```sh
+docker build -t strictnum-dev -f .devcontainer/Dockerfile .
+docker run --rm -v "$PWD":/work -w /work strictnum-dev sh tests/run_all.sh
+```
+
+CTest is the portable entry point for the suites that need no toolchain
+juggling: after `cmake -S . -B build`, `ctest --test-dir build` runs the
+differential, portable, extended, vector, hygiene, multi-translation-unit and
+example tests on any platform. `tests/run_all.sh` adds the toolchain-specific
+stages (other compilers, sanitizers, fuzzing, cross targets, packaging).
+
 ## Documentation and example checks
 
 ```sh
@@ -96,7 +145,7 @@ and convert important discoveries into deterministic tests.
 | `sh tests/test_packaging.sh` | Conan and vcpkg recipes (set `VCPKG_ROOT`; `REQUIRE_PACKAGING=1`). |
 | `sh tests/api_inventory.sh --check` | The public surface equals `docs/api-inventory.txt`. |
 | `python3 tests/vectors/gen_vectors.py --check` | The vector file equals the oracle's output. |
-| `sh tests/measure_code_size.sh` | Per-translation-unit code size (evidence for [`docs/integration.md`](docs/integration.md)). |
+| `sh tests/measure_code_size.sh` | Per-translation-unit code size (evidence for [`docs/integration.md`](integration.md)). |
 | `sh tests/collect_evidence.sh <job>` | Environment record used for release evidence. |
 | `sh tests/check_api_docs.sh` | Every public symbol is documented in `docs/API.md`; no invented symbols. |
 | `sh tests/check_docs.sh` | Documentation code blocks compile; blocks marked `c run` / `cpp17 run` (the migration examples) are compiled **and executed**; relative links resolve. |
@@ -142,7 +191,7 @@ compatibility with every compiler, operating system, architecture or C
 implementation. The CI badge in the README shows the current status.
 
 EBCDIC systems and execution on 8-/16-bit microcontrollers are not verified;
-see [`docs/portability.md`](docs/portability.md) for the full matrix.
+see [`docs/portability.md`](portability.md) for the full matrix.
 
 
 ## Header and integration checks

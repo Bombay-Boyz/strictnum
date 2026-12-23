@@ -104,24 +104,79 @@ cc $(pkg-config --cflags strictnum) -c main.c
 `#include "strictnum.h"`. If you add `-I<prefix>/include` by hand instead,
 write `#include <strictnum/strictnum.h>`. There is no library to link.
 
-## 5. Package managers
+## 5. Meson and Bazel
+
+Meson: put the repository under `subprojects/strictnum` (or use a wrap) and
+write
+
+```meson
+strictnum_dep = dependency('strictnum', fallback: ['strictnum', 'strictnum_dep'])
+```
+
+then `#include <strictnum.h>`. `meson install` also installs the header and a
+pkg-config file. This path is exercised by `tests/test_meson.sh`.
+
+Bazel: `BUILD.bazel` defines `//:strictnum`, a header-only `cc_library`. It is
+provided as a convenience and is not exercised by this repository's CI.
+
+## 6. Which include spelling to use
+
+Prefer `#include <strictnum/strictnum.h>` with the *prefix* include directory
+on the search path: it names the library, so it cannot collide with another
+`strictnum.h`. `#include "strictnum.h"` also works (through the CMake target,
+pkg-config or Meson, which add the directory holding the header) and is the
+form the examples use. Pick one per project. If a vendored copy and an
+installed copy are both visible, a different version in the same translation
+unit is reported as a macro redefinition; the same version is silently
+identical.
+
+## 7. CMake options
+
+The header's configuration macros are available as options on the `strictnum`
+target (`STRICTNUM_NO_64`, `STRICTNUM_NO_STDINT`, `STRICTNUM_USE_LONG_LONG`,
+`STRICTNUM_NO_NODISCARD`). Setting one before `add_subdirectory` or
+`FetchContent_MakeAvailable` makes every consumer of `strictnum::strictnum`
+compile with the definition:
+
+```cmake
+set(STRICTNUM_NO_64 ON CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(strictnum)
+```
+
+`STRICTNUM_BUILD_EXAMPLES` (default ON for a top-level build, OFF when
+embedded) builds and tests the examples, and `STRICTNUM_BUILD_FFI` (default
+OFF) builds the library described next.
+
+## 8. Language bindings (FFI)
+
+`strictnum.h` has internal linkage, so its functions cannot be reached from a
+shared library or through `ctypes`, `cffi`, `bindgen`, `cgo` and similar tools.
+For those, build the optional library in [`ffi/`](../ffi): configure with
+`-DSTRICTNUM_BUILD_FFI=ON` (or compile `ffi/strictnum_ffi.c` yourself). It
+exports `sn_ffi_parse_<T>` and `sn_ffi_parse_<T>_z` for every fixed-width type,
+returning the `sn_status` value as an `int`, plus `sn_ffi_version` and
+`sn_ffi_status_string`. It does not change the header or its stability rules,
+and C and C++ programs should keep including the header directly.
+
+## 9. Package managers
 
 | Manager | Status |
 |---|---|
-| Conan 2 | Recipe in [`packaging/conan`](../packaging/conan), built and consumed by CI against every commit. **Not yet published to ConanCenter.** (Full status, with owners: [`ecosystem.md`](ecosystem.md).) |
+| Conan 2 | Recipe in [`packaging/conan`](../packaging/conan), built and consumed by CI against every commit. **Not yet published to ConanCenter.** (Full status, with owners: [`project/ecosystem.md`](project/ecosystem.md).) |
 | vcpkg | Overlay port in [`packaging/vcpkg`](../packaging/vcpkg), installed and consumed by CI against every commit. **Not yet in the vcpkg registry.** |
 
 Both recipes are tested in-tree. Publishing to the registries is a separate,
 manual step performed after a tagged release; the procedure is in
 [`packaging/README.md`](../packaging/README.md). Until then, use options 1 to 4.
 
-## Why there is no compiled-library mode
+## Why the header-only model is the default
 
 The header-only model duplicates each used entry point once per translation
 unit that uses it. Measured with GCC 13 on x86-64 (`tests/measure_code_size.sh`),
 one translation unit calling `sn_parse_u32_z` costs about 209 bytes of `.text`
 at `-Os` and 257 bytes at `-O2`; a ten-translation-unit program therefore
 carries about 2 KB (`-Os`) to 2.5 KB (`-O2`) in total. That is too small to
-justify a second distribution mode, a second ABI to stabilise, and a second
-test matrix, so none is provided. If you measure a real program where this
-matters, open an issue with the numbers.
+justify making a compiled library the default. The one audience a header cannot
+serve, foreign-language bindings, has the optional `ffi/` library (section 8).
+If you measure a real program where header-only code size matters, open an
+issue with the numbers.

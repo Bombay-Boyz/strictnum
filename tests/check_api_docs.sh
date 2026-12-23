@@ -28,7 +28,7 @@ status=0
 } | sort -u >"$WORK/public.txt"
 
 # --- Symbols named in the reference ------------------------------------------
-# The reference documents the 32 parsers as a family (sn_parse_T...) and also
+# The reference documents the parsers as families (sn_parse_T..., sn_scan_T) and also
 # lists every concrete name in a table, so concrete names appear literally.
 grep -oE '(sn_[a-z0-9_]*[a-z0-9]|SN_[A-Z0-9_]*[A-Z0-9]|STRICTNUM_[A-Z0-9_]*[A-Z0-9])' "$DOC" |
     sort -u >"$WORK/documented.txt"
@@ -44,7 +44,7 @@ fi
 # which the token regex reads as 'sn_parse') and the internal-prefix warning
 # text are allowed.
 unknown=$(comm -13 "$WORK/public.txt" "$WORK/documented.txt" |
-    grep -v -e '^sn_parse$' -e '^SN_DETAIL$' -e '^SN_DETAIL_' -e '^STRICTNUM_H$' -e '^strictnum_detail' || true)
+    grep -v -e '^sn_parse$' -e '^sn_parse_z$' -e '^sn_scan$' -e '^SN_DETAIL$' -e '^SN_DETAIL_' -e '^STRICTNUM_H$' -e '^strictnum_detail' || true)
 if [ -n "$unknown" ]; then
     echo 'FAIL: docs/API.md names symbols that are not in the header inventory:' >&2
     echo "$unknown" >&2

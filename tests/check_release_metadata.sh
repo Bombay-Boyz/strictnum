@@ -26,6 +26,11 @@ if [ "$vcpkg_version" != "$header_version" ]; then
     echo "release metadata: vcpkg.json version '$vcpkg_version' != header version '$header_version'" >&2
     exit 1
 fi
+meson_version=$(sed -n "s/^[[:space:]]*version:[[:space:]]*'\([0-9][0-9.]*\)',\$/\1/p" "$ROOT/meson.build" | head -n 1)
+if [ "$meson_version" != "$header_version" ]; then
+    echo "release metadata: meson.build version '$meson_version' != header version '$header_version'" >&2
+    exit 1
+fi
 for doc in README.md docs/integration.md; do
     wrong=$(sed -n 's/^.*GIT_TAG[[:space:]]*v\([0-9][0-9.]*\).*$/\1/p' "$ROOT/$doc" | grep -v "^$header_version$" || true)
     if [ -n "$wrong" ]; then
@@ -56,7 +61,7 @@ if [ "${STRICTNUM_RELEASE:-0}" = 1 ] && ! grep -q "^\[$header_version\]: " "$ROO
 fi
 
 # Documents referenced from the README must exist.
-for doc in docs/portability.md docs/grammar.md docs/stability.md docs/engineering-policy.md docs/integration.md docs/api-inventory.txt docs/API.md docs/migration.md docs/security.md docs/benchmarks.md docs/ecosystem.md docs/maintenance.md; do
+for doc in docs/README.md docs/TUTORIAL.md docs/TESTING.md docs/portability.md docs/grammar.md docs/stability.md docs/project/engineering-policy.md docs/integration.md docs/api-inventory.txt docs/API.md docs/migration.md docs/security.md docs/benchmarks.md docs/project/ecosystem.md docs/project/maintenance.md; do
     if [ ! -f "$ROOT/$doc" ]; then
         echo "release metadata: missing $doc" >&2
         exit 1

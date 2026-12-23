@@ -26,7 +26,7 @@ minor=$(sed -n 's/^#define STRICTNUM_VERSION_MINOR[[:space:]]*//p' "$ROOT/strict
 patch=$(sed -n 's/^#define STRICTNUM_VERSION_PATCH[[:space:]]*//p' "$ROOT/strictnum.h")
 VERSION="$major.$minor.$patch"
 
-for f in "strictnum-$VERSION.tar.gz" strictnum.h LICENSE SHA256SUMS; do
+for f in "strictnum-$VERSION.tar.gz" strictnum.h LICENSE "strictnum-$VERSION.spdx.json" SHA256SUMS; do
     [ -f "$DIST/$f" ] || { echo "missing asset: $DIST/$f" >&2; exit 1; }
 done
 
@@ -66,6 +66,9 @@ fi
     echo "- **Verification evidence:** \`$EVFILE\` (compilers, targets, stages run and skipped checks for $jobs CI jobs)"
     echo "- **Supported platforms and what is verified:** [docs/portability.md](https://github.com/$REPO/blob/v$VERSION/docs/portability.md)"
     echo "- **Checksums:** \`SHA256SUMS\` (SHA-256 of every asset)"
+    echo "- **SBOM:** \`strictnum-$VERSION.spdx.json\` (SPDX 2.3; the library has no dependencies)"
+    echo "- **Provenance:** every asset has a signed build-provenance attestation. Verify a download with"
+    echo "  \`gh attestation verify strictnum.h --repo $REPO\` (or any other asset file)."
     echo
     echo "### Changes"
     # Demote the changelog's own headings one level under "Changes".

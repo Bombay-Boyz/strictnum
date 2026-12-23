@@ -19,6 +19,15 @@ VCPKG_ROOT=$PWD/vcpkg REQUIRE_PACKAGING=1 sh tests/test_packaging.sh
 
 ## Publishing procedure (after a tagged release)
 
+`tests/prepare_registry_submission.sh <version> <release-tarball> <github-archive-tarball>`
+does the mechanical part of steps 2 and 3 below: it computes the SHA-256 of the
+release tarball and the SHA-512 of GitHub's tag archive, and writes
+`conan-center/recipes/strictnum/all/` and `vcpkg/ports/strictnum/` ready to copy
+into a fork of each registry. Read each registry's current contribution guide
+first; the generated files are a starting point, not a substitute for their
+review.
+
+
 Registry recipes must consume the **published release archive**, never a moving
 branch, and must record its checksum.
 

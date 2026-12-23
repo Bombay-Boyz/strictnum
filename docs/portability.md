@@ -58,6 +58,21 @@ with `-Werror` and the target is not executed.
 The big-endian targets are verified to *be* big-endian by the test harness
 before results are trusted.
 
+## Additions to the verified surface
+
+The additive API (bounded parsing, platform types, flags, scans) is held to the
+same contract as the core and runs in the same language modes through
+`tests/test_extended.c`, including `-std=c89 -pedantic-errors` with
+`STRICTNUM_NO_STDINT` and `STRICTNUM_NO_64`, the `long long` extension without
+`-Wno-long-long`, C++98, and TinyCC. Platform-type parsers (`sn_parse_size`,
+`sn_parse_int`, `sn_parse_long`, ...) accept the native type's range on each
+platform, so their maxima differ between ILP32, LP64 and LLP64 by design. The
+must-use annotation (`SN_NODISCARD`) is `[[nodiscard]]` on C++17 and C23,
+`warn_unused_result` on GCC and Clang, `_Check_return_` on MSVC 2012 and later,
+and empty elsewhere; `STRICTNUM_NO_NODISCARD` removes it. On a compiler the
+header does not recognise, plain `static` may draw unused-function warnings;
+define `STRICTNUM_INLINE` to supply the right keyword.
+
 ## Not verified (no claim made)
 
 - Real EBCDIC systems. The letter-table fallback that does not assume ASCII
@@ -80,7 +95,7 @@ Each release attaches `release-evidence-<version>.txt`: the commit, runner
 and compiler versions, target triples, the stages executed and every skipped
 check for each CI job. A skipped check is never presented as a pass; CI fails a
 job whose skips are not on its documented allow-list
-([`engineering-policy.md`](engineering-policy.md)).
+([`engineering-policy.md`](project/engineering-policy.md)).
 
 CI status as of a specific commit is only what that run shows. This page is
 the contract; the release evidence file is the proof.

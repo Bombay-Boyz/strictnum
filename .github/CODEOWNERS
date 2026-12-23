@@ -1,0 +1,7 @@
+# Every path needs an owner's review (see docs/project/maintenance.md for the
+# succession note). Add a second owner here when a co-maintainer joins.
+*                @Bombay-Boyz
+/.github/        @Bombay-Boyz
+/strictnum.h     @Bombay-Boyz
+/docs/grammar.md @Bombay-Boyz
+/tests/vectors/  @Bombay-Boyz

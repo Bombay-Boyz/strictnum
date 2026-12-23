@@ -9,13 +9,17 @@ change in which kind of release, and how changes are controlled.
 Everything listed in [`api-inventory.txt`](api-inventory.txt), which is
 generated from the preprocessed header by `tests/api_inventory.sh`:
 
-- the functions `sn_parse_*` and `sn_status_string`;
+- the functions `sn_parse_*`, `sn_scan_*` and `sn_status_string`, the C++
+  overloads `sn_parse` and `sn_parse_z`, and the C11 macros `SN_PARSE` and
+  `SN_PARSE_Z`;
 - the types `sn_i8 ... sn_u64` and `enum sn_status` with its **numeric values**
   (`SN_OK` = 0, `SN_ERR_EMPTY` = 1, `SN_ERR_SYNTAX` = 2, `SN_ERR_RANGE` = 3,
   `SN_ERR_ARG` = 4);
-- the macros `STRICTNUM_VERSION_*`, `SN_HAS_STDINT*`, `SN_HAVE_64`, and the
-  user-defined configuration macros `STRICTNUM_NO_STDINT`,
-  `STRICTNUM_USE_LONG_LONG`, `STRICTNUM_NO_64`;
+- the macros `STRICTNUM_VERSION_*`, `SN_HAS_STDINT*`, `SN_HAVE_64`,
+  `SN_NODISCARD` and `SN_F_*`, and the user-defined configuration macros
+  `STRICTNUM_NO_STDINT`, `STRICTNUM_USE_LONG_LONG`, `STRICTNUM_NO_64`,
+  `STRICTNUM_NO_NODISCARD`, `STRICTNUM_NO_OVERLOADS`, `STRICTNUM_NO_GENERIC`
+  and `STRICTNUM_INLINE`;
 - the parsing behaviour specified in [`grammar.md`](grammar.md), checked by
   [`tests/vectors`](../tests/vectors/README.md);
 - the installed interface: the header at
@@ -25,6 +29,20 @@ generated from the preprocessed header by `tests/api_inventory.sh`:
 
 Everything named `strictnum_detail_*` or `SN_DETAIL_*` is internal and may
 change in any release.
+
+## Names
+
+The public prefixes are `sn_`, `SN_` and `STRICTNUM_`; the project reserves
+all of them, and internal names use `strictnum_detail_` and `SN_DETAIL_`. The
+status enumerators are enumerators, not macros: if other code defines `SN_OK`
+or an `SN_ERR_*` name as a macro first, the header stops with an `#error`
+rather than silently changing their meaning. A project that cannot avoid such a
+clash should wrap the include in its own translation unit. Renaming the short
+prefix would be a major change, so the clash risk is handled by detection and
+documentation rather than by renaming.
+
+Version macros are defined before the include guard, so two different versions
+of the header in one translation unit produce a macro-redefinition diagnostic.
 
 ## ABI
 
@@ -40,6 +58,7 @@ typedefs, both of which are public and stable as described below.
 | Bug fix that makes the implementation match `grammar.md` | patch |
 | Documentation, test, CI, packaging-recipe changes | patch |
 | New function or type with a new name; new opt-in configuration macro | minor |
+| Adding a compiler diagnostic that existing correct code does not trigger (for example `SN_NODISCARD`, which only warns on a discarded status and can be switched off) | minor |
 | Behaviour change to an existing accepted/rejected input or status | **major** |
 | New `enum sn_status` value (breaks exhaustive `switch` code) | **major** |
 | Removing or renaming a public name; changing a signature | **major** |

@@ -3,36 +3,120 @@
 [functions]
 sn_parse_i16(const char *s, size_t n, sn_i16 *out)
 sn_parse_i16_base(const char *s, size_t n, unsigned base, sn_i16 *out)
+sn_parse_i16_base_range(const char *s, size_t n, unsigned base, sn_i16 lo, sn_i16 hi, sn_i16 *out)
+sn_parse_i16_base_range_z(const char *s, unsigned base, sn_i16 lo, sn_i16 hi, sn_i16 *out)
 sn_parse_i16_base_z(const char *s, unsigned base, sn_i16 *out)
+sn_parse_i16_ex(const char *s, size_t n, unsigned base, unsigned flags, sn_i16 *out, size_t *err_pos)
+sn_parse_i16_ex_z(const char *s, unsigned base, unsigned flags, sn_i16 *out, size_t *err_pos)
+sn_parse_i16_range(const char *s, size_t n, sn_i16 lo, sn_i16 hi, sn_i16 *out)
+sn_parse_i16_range_z(const char *s, sn_i16 lo, sn_i16 hi, sn_i16 *out)
 sn_parse_i16_z(const char *s, sn_i16 *out)
 sn_parse_i32(const char *s, size_t n, sn_i32 *out)
 sn_parse_i32_base(const char *s, size_t n, unsigned base, sn_i32 *out)
+sn_parse_i32_base_range(const char *s, size_t n, unsigned base, sn_i32 lo, sn_i32 hi, sn_i32 *out)
+sn_parse_i32_base_range_z(const char *s, unsigned base, sn_i32 lo, sn_i32 hi, sn_i32 *out)
 sn_parse_i32_base_z(const char *s, unsigned base, sn_i32 *out)
+sn_parse_i32_ex(const char *s, size_t n, unsigned base, unsigned flags, sn_i32 *out, size_t *err_pos)
+sn_parse_i32_ex_z(const char *s, unsigned base, unsigned flags, sn_i32 *out, size_t *err_pos)
+sn_parse_i32_range(const char *s, size_t n, sn_i32 lo, sn_i32 hi, sn_i32 *out)
+sn_parse_i32_range_z(const char *s, sn_i32 lo, sn_i32 hi, sn_i32 *out)
 sn_parse_i32_z(const char *s, sn_i32 *out)
 sn_parse_i64(const char *s, size_t n, sn_i64 *out)
 sn_parse_i64_base(const char *s, size_t n, unsigned base, sn_i64 *out)
+sn_parse_i64_base_range(const char *s, size_t n, unsigned base, sn_i64 lo, sn_i64 hi, sn_i64 *out)
+sn_parse_i64_base_range_z(const char *s, unsigned base, sn_i64 lo, sn_i64 hi, sn_i64 *out)
 sn_parse_i64_base_z(const char *s, unsigned base, sn_i64 *out)
+sn_parse_i64_ex(const char *s, size_t n, unsigned base, unsigned flags, sn_i64 *out, size_t *err_pos)
+sn_parse_i64_ex_z(const char *s, unsigned base, unsigned flags, sn_i64 *out, size_t *err_pos)
+sn_parse_i64_range(const char *s, size_t n, sn_i64 lo, sn_i64 hi, sn_i64 *out)
+sn_parse_i64_range_z(const char *s, sn_i64 lo, sn_i64 hi, sn_i64 *out)
 sn_parse_i64_z(const char *s, sn_i64 *out)
 sn_parse_i8(const char *s, size_t n, sn_i8 *out)
 sn_parse_i8_base(const char *s, size_t n, unsigned base, sn_i8 *out)
+sn_parse_i8_base_range(const char *s, size_t n, unsigned base, sn_i8 lo, sn_i8 hi, sn_i8 *out)
+sn_parse_i8_base_range_z(const char *s, unsigned base, sn_i8 lo, sn_i8 hi, sn_i8 *out)
 sn_parse_i8_base_z(const char *s, unsigned base, sn_i8 *out)
+sn_parse_i8_ex(const char *s, size_t n, unsigned base, unsigned flags, sn_i8 *out, size_t *err_pos)
+sn_parse_i8_ex_z(const char *s, unsigned base, unsigned flags, sn_i8 *out, size_t *err_pos)
+sn_parse_i8_range(const char *s, size_t n, sn_i8 lo, sn_i8 hi, sn_i8 *out)
+sn_parse_i8_range_z(const char *s, sn_i8 lo, sn_i8 hi, sn_i8 *out)
 sn_parse_i8_z(const char *s, sn_i8 *out)
+sn_parse_int(const char *s, size_t n, int *out)
+sn_parse_int_base(const char *s, size_t n, unsigned base, int *out)
+sn_parse_int_base_z(const char *s, unsigned base, int *out)
+sn_parse_int_z(const char *s, int *out)
+sn_parse_long(const char *s, size_t n, long *out)
+sn_parse_long_base(const char *s, size_t n, unsigned base, long *out)
+sn_parse_long_base_z(const char *s, unsigned base, long *out)
+sn_parse_long_z(const char *s, long *out)
+sn_parse_size(const char *s, size_t n, size_t *out)
+sn_parse_size_base(const char *s, size_t n, unsigned base, size_t *out)
+sn_parse_size_base_z(const char *s, unsigned base, size_t *out)
+sn_parse_size_z(const char *s, size_t *out)
 sn_parse_u16(const char *s, size_t n, sn_u16 *out)
 sn_parse_u16_base(const char *s, size_t n, unsigned base, sn_u16 *out)
+sn_parse_u16_base_range(const char *s, size_t n, unsigned base, sn_u16 lo, sn_u16 hi, sn_u16 *out)
+sn_parse_u16_base_range_z(const char *s, unsigned base, sn_u16 lo, sn_u16 hi, sn_u16 *out)
 sn_parse_u16_base_z(const char *s, unsigned base, sn_u16 *out)
+sn_parse_u16_ex(const char *s, size_t n, unsigned base, unsigned flags, sn_u16 *out, size_t *err_pos)
+sn_parse_u16_ex_z(const char *s, unsigned base, unsigned flags, sn_u16 *out, size_t *err_pos)
+sn_parse_u16_range(const char *s, size_t n, sn_u16 lo, sn_u16 hi, sn_u16 *out)
+sn_parse_u16_range_z(const char *s, sn_u16 lo, sn_u16 hi, sn_u16 *out)
 sn_parse_u16_z(const char *s, sn_u16 *out)
 sn_parse_u32(const char *s, size_t n, sn_u32 *out)
 sn_parse_u32_base(const char *s, size_t n, unsigned base, sn_u32 *out)
+sn_parse_u32_base_range(const char *s, size_t n, unsigned base, sn_u32 lo, sn_u32 hi, sn_u32 *out)
+sn_parse_u32_base_range_z(const char *s, unsigned base, sn_u32 lo, sn_u32 hi, sn_u32 *out)
 sn_parse_u32_base_z(const char *s, unsigned base, sn_u32 *out)
+sn_parse_u32_ex(const char *s, size_t n, unsigned base, unsigned flags, sn_u32 *out, size_t *err_pos)
+sn_parse_u32_ex_z(const char *s, unsigned base, unsigned flags, sn_u32 *out, size_t *err_pos)
+sn_parse_u32_range(const char *s, size_t n, sn_u32 lo, sn_u32 hi, sn_u32 *out)
+sn_parse_u32_range_z(const char *s, sn_u32 lo, sn_u32 hi, sn_u32 *out)
 sn_parse_u32_z(const char *s, sn_u32 *out)
 sn_parse_u64(const char *s, size_t n, sn_u64 *out)
 sn_parse_u64_base(const char *s, size_t n, unsigned base, sn_u64 *out)
+sn_parse_u64_base_range(const char *s, size_t n, unsigned base, sn_u64 lo, sn_u64 hi, sn_u64 *out)
+sn_parse_u64_base_range_z(const char *s, unsigned base, sn_u64 lo, sn_u64 hi, sn_u64 *out)
 sn_parse_u64_base_z(const char *s, unsigned base, sn_u64 *out)
+sn_parse_u64_ex(const char *s, size_t n, unsigned base, unsigned flags, sn_u64 *out, size_t *err_pos)
+sn_parse_u64_ex_z(const char *s, unsigned base, unsigned flags, sn_u64 *out, size_t *err_pos)
+sn_parse_u64_range(const char *s, size_t n, sn_u64 lo, sn_u64 hi, sn_u64 *out)
+sn_parse_u64_range_z(const char *s, sn_u64 lo, sn_u64 hi, sn_u64 *out)
 sn_parse_u64_z(const char *s, sn_u64 *out)
 sn_parse_u8(const char *s, size_t n, sn_u8 *out)
 sn_parse_u8_base(const char *s, size_t n, unsigned base, sn_u8 *out)
+sn_parse_u8_base_range(const char *s, size_t n, unsigned base, sn_u8 lo, sn_u8 hi, sn_u8 *out)
+sn_parse_u8_base_range_z(const char *s, unsigned base, sn_u8 lo, sn_u8 hi, sn_u8 *out)
 sn_parse_u8_base_z(const char *s, unsigned base, sn_u8 *out)
+sn_parse_u8_ex(const char *s, size_t n, unsigned base, unsigned flags, sn_u8 *out, size_t *err_pos)
+sn_parse_u8_ex_z(const char *s, unsigned base, unsigned flags, sn_u8 *out, size_t *err_pos)
+sn_parse_u8_range(const char *s, size_t n, sn_u8 lo, sn_u8 hi, sn_u8 *out)
+sn_parse_u8_range_z(const char *s, sn_u8 lo, sn_u8 hi, sn_u8 *out)
 sn_parse_u8_z(const char *s, sn_u8 *out)
+sn_parse_uint(const char *s, size_t n, unsigned int *out)
+sn_parse_uint_base(const char *s, size_t n, unsigned base, unsigned int *out)
+sn_parse_uint_base_z(const char *s, unsigned base, unsigned int *out)
+sn_parse_uint_z(const char *s, unsigned int *out)
+sn_parse_ulong(const char *s, size_t n, unsigned long *out)
+sn_parse_ulong_base(const char *s, size_t n, unsigned base, unsigned long *out)
+sn_parse_ulong_base_z(const char *s, unsigned base, unsigned long *out)
+sn_parse_ulong_z(const char *s, unsigned long *out)
+sn_scan_i16(const char *s, size_t n, sn_i16 *out, size_t *consumed)
+sn_scan_i16_base(const char *s, size_t n, unsigned base, sn_i16 *out, size_t *consumed)
+sn_scan_i32(const char *s, size_t n, sn_i32 *out, size_t *consumed)
+sn_scan_i32_base(const char *s, size_t n, unsigned base, sn_i32 *out, size_t *consumed)
+sn_scan_i64(const char *s, size_t n, sn_i64 *out, size_t *consumed)
+sn_scan_i64_base(const char *s, size_t n, unsigned base, sn_i64 *out, size_t *consumed)
+sn_scan_i8(const char *s, size_t n, sn_i8 *out, size_t *consumed)
+sn_scan_i8_base(const char *s, size_t n, unsigned base, sn_i8 *out, size_t *consumed)
+sn_scan_u16(const char *s, size_t n, sn_u16 *out, size_t *consumed)
+sn_scan_u16_base(const char *s, size_t n, unsigned base, sn_u16 *out, size_t *consumed)
+sn_scan_u32(const char *s, size_t n, sn_u32 *out, size_t *consumed)
+sn_scan_u32_base(const char *s, size_t n, unsigned base, sn_u32 *out, size_t *consumed)
+sn_scan_u64(const char *s, size_t n, sn_u64 *out, size_t *consumed)
+sn_scan_u64_base(const char *s, size_t n, unsigned base, sn_u64 *out, size_t *consumed)
+sn_scan_u8(const char *s, size_t n, sn_u8 *out, size_t *consumed)
+sn_scan_u8_base(const char *s, size_t n, unsigned base, sn_u8 *out, size_t *consumed)
 sn_status_string(sn_status st)
 [types]
 sn_i16
@@ -51,10 +135,16 @@ SN_ERR_SYNTAX = 2
 SN_ERR_RANGE = 3
 SN_ERR_ARG = 4
 [macros defined by the header]
+SN_F_ALLOW_PLUS
+SN_F_NO_LEADING_ZERO
+SN_F_TRIM_SPACE
 SN_HAS_STDINT
 SN_HAS_STDINT_32
 SN_HAS_STDINT_64
 SN_HAVE_64
+SN_NODISCARD
+SN_PARSE
+SN_PARSE_Z
 STRICTNUM_VERSION_MAJOR
 STRICTNUM_VERSION_MINOR
 STRICTNUM_VERSION_PATCH
@@ -62,3 +152,7 @@ STRICTNUM_VERSION_PATCH
 STRICTNUM_NO_STDINT
 STRICTNUM_USE_LONG_LONG
 STRICTNUM_NO_64
+STRICTNUM_NO_NODISCARD
+STRICTNUM_NO_OVERLOADS
+STRICTNUM_NO_GENERIC
+STRICTNUM_INLINE

@@ -22,6 +22,10 @@ strictnum_test(portable_no_stdint_no64 SOURCES test_portable.c
 strictnum_test(digit_fallback SOURCES test_portable.c
     DEFINES STRICTNUM_TEST_FORCE_NONASCII_DIGITS)
 strictnum_test(hygiene SOURCES header_hygiene.c)
+strictnum_test(extended SOURCES test_extended.c)
+strictnum_test(extended_no64 SOURCES test_extended.c DEFINES STRICTNUM_NO_64)
+strictnum_test(extended_no_stdint_no64 SOURCES test_extended.c
+    DEFINES STRICTNUM_NO_STDINT STRICTNUM_NO_64)
 
 # Language-neutral semantic vectors, run through every public entry point.
 set(STRICTNUM_VECTORS "${CMAKE_CURRENT_SOURCE_DIR}/vectors/strictnum-vectors-v1.csv")
@@ -37,3 +41,9 @@ strictnum_test(multi_tu
 add_executable(strictnum_namespace test_header_namespace.c)
 target_link_libraries(strictnum_namespace PRIVATE strictnum::strictnum)
 add_test(NAME strictnum.namespace COMMAND strictnum_namespace)
+
+if(STRICTNUM_BUILD_FFI)
+    add_executable(strictnum_ffi_test test_ffi.c)
+    target_link_libraries(strictnum_ffi_test PRIVATE strictnum::ffi)
+    add_test(NAME strictnum.ffi COMMAND strictnum_ffi_test)
+endif()

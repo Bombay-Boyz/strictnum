@@ -1,0 +1,16 @@
+# Keeps the SHA-pinned GitHub Actions current. Pins are good for reproducibility
+# and supply-chain safety, but a pin nobody updates goes stale: Dependabot
+# understands "uses: owner/action@<sha> # vX.Y.Z" and proposes one grouped pull
+# request per month, which CI then verifies. Policy: docs/project/maintenance.md.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      github-actions:
+        patterns: ['*']
+    commit-message:
+      prefix: 'ci'

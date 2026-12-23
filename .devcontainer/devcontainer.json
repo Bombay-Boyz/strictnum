@@ -1,0 +1,12 @@
+{
+  "name": "strictnum",
+  "build": { "dockerfile": "Dockerfile", "context": ".." },
+  "workspaceFolder": "/work",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/work,type=bind",
+  "remoteUser": "dev",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-vscode.cpptools", "ms-vscode.cmake-tools", "timonwong.shellcheck"]
+    }
+  }
+}

@@ -43,9 +43,20 @@ try {
   $portExitCode = $portProcess.ExitCode
   $portProcess.Dispose()
   if ($portExitCode -eq 0) { throw 'MSVC port example accepted port zero' }
-  if ($portError -notmatch 'invalid port "0": must be 1-65535') {
+  if ($portError -notmatch 'invalid port "0": number out of range') {
     throw 'MSVC port example did not emit the expected port-zero diagnostic'
   }
+
+  # Extended API (bounded parsing, platform types, flags, scans, overloads).
+  # /wd4127: the test branches on compile-time constants on purpose.
+  & cl.exe /nologo /std:c11 /W4 /WX /wd4127 /I. tests\test_extended.c "/Fe:$build\extended-c.exe"
+  if ($LASTEXITCODE -ne 0) { throw 'MSVC extended C suite compilation failed' }
+  & "$build\extended-c.exe"
+  if ($LASTEXITCODE -ne 0) { throw 'MSVC extended C suite failed' }
+  & cl.exe /nologo /std:c++17 /TP /W4 /WX /wd4127 /I. tests\test_extended.c "/Fe:$build\extended-cpp.exe"
+  if ($LASTEXITCODE -ne 0) { throw 'MSVC extended C++ suite compilation failed' }
+  & "$build\extended-cpp.exe"
+  if ($LASTEXITCODE -ne 0) { throw 'MSVC extended C++ suite failed' }
 
   foreach ($standard in @('c++14', 'c++17', 'c++20')) {
     $exe = Join-Path $build ("portable-" + $standard + '.exe')

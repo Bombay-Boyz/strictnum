@@ -57,9 +57,11 @@ layout is identical for every implementation.
 sh tests/run_benchmark.sh              # full run: environment + results
 sh tests/run_benchmark.sh --csv        # machine-readable
 CXX=clang++ sh tests/run_benchmark.sh  # another compiler
+sh tests/run_benchmark.sh --c          # the C harness (needs only a C11 compiler)
 ```
 
-Needs a C++17 compiler. For stable numbers use an otherwise idle machine, fix
+The default harness needs a C++17 compiler; the C harness
+(`bench/bench_c.c`) does not. For stable numbers use an otherwise idle machine, fix
 the CPU frequency governor, and run several times.
 
 ## A sample run, and how to read it
@@ -87,11 +89,45 @@ What this sample does and does not show:
 - `std::from_chars` was clearly faster in this sample, most of all for
   hexadecimal. If parsing speed dominates your workload and you are on C++17 or
   newer, measure `from_chars` first.
-- strictnum's per-digit overflow check divides; this is a known cost of the
-  current implementation and a possible future optimisation. Any change would
-  have to keep the vectors in `tests/vectors` passing unchanged.
+- This sample was measured with the 1.0.2 implementation, which divided once
+  per digit to detect overflow. The current implementation computes the
+  overflow bound once per call; see the C harness comparison below.
 - The numbers say nothing about cold caches, branch behaviour on real data
   mixes, other compilers or other CPUs.
+
+## The C harness, and the effect of computing the overflow bound once
+
+`bench/bench_c.c` is built by a C compiler and measures what a C user runs:
+`strictnum` with a **literal base** (the decimal functions, or a constant such as
+`16u`), `strictnum` with a **runtime base** (a base that is not known at compile
+time, such as one read from configuration), and a fully checked
+`strtoul`/`strtoull` wrapper with the same semantics. It verifies that they
+agree on every input first, as the C++ harness does.
+
+Version 1.0.2 divided once per digit to detect overflow. With a literal base
+the compiler turns that division into a multiply, so the cost was invisible
+there; with a runtime base it was a real hardware division per digit, and
+strictnum was slower than the checked `strtoul` it is meant to replace. The
+current implementation computes the bound once per call (the same
+`cutoff`/`cutlim` scheme that C libraries use for `strtoul`). Both versions
+were measured with the same harness, compiler and machine, one after the other
+(shared single-vCPU Intel Xeon @ 2.10 GHz, GCC 13.3.0, `-std=c11 -O2 -DNDEBUG`,
+100,000 strings per dataset, minimum of 15 runs, ns per parse). **As before,
+treat this as an example of the report format, not as a result to cite.**
+
+| Dataset | strictnum 1.0.2, runtime base | current, runtime base | current, literal base | checked strtoul |
+|---|---|---|---|---|
+| u32 decimal | 34.2 | 17.6 | 15.9 | 30.8 |
+| u32 hexadecimal | 50.3 | 48.5 | 44.1 | 58.4 |
+| u64 decimal | 68.1 | 33.5 | 30.5 | 50.6 |
+| u64 hexadecimal | 96.2 | 99.1 | 89.6 | 112.6 |
+
+What it shows: for a runtime decimal base the change roughly halves the time
+and moves strictnum from slower than the checked `strtoul` to clearly faster;
+hexadecimal changes little because most of its cost is digit decoding, not the
+bound; and a literal base was already cheap. The `_z` functions also now scan
+the string once instead of twice. The numbers still say nothing about other
+compilers or CPUs: run the harness on yours.
 
 ## Rules for performance statements in this project
 

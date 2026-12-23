@@ -1,11 +1,15 @@
+/* SPDX-License-Identifier: MIT */
 /* Parse a TCP port number from the command line.
  *
- *   cc port.c -o port && ./port 8080
+ *   cc -I.. port.c -o port && ./port 8080
  *   ./port 70000        -> invalid port "70000": number out of range
+ *   ./port 0            -> invalid port "0": number out of range
  *   ./port 80abc        -> invalid port "80abc": not a valid number
+ *
+ * The range check (1 to 65535) is part of the parse: one call, one status.
  */
 #include <stdio.h>
-#include "../strictnum.h"
+#include "strictnum.h"
 
 int main(int argc, char **argv)
 {
@@ -17,13 +21,9 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    st = sn_parse_u16_z(argv[1], &port);
+    st = sn_parse_u16_range_z(argv[1], 1u, 65535u, &port);
     if (st != SN_OK) {
         fprintf(stderr, "invalid port \"%s\": %s\n", argv[1], sn_status_string(st));
-        return 1;
-    }
-    if (port == 0) {
-        fprintf(stderr, "invalid port \"%s\": must be 1-65535\n", argv[1]);
         return 1;
     }
 

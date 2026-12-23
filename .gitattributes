@@ -3,3 +3,6 @@
 tests/fuzz_corpus/* -text
 *.h linguist-language=C
 tests/vectors/*.csv text eol=lf
+
+# Test data whose exact bytes matter (CRLF line endings are the point).
+examples/testdata/* -text
