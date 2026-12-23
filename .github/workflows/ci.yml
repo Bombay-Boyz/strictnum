@@ -49,7 +49,7 @@ jobs:
           - { os: macos-15, arch: arm64, allow: 'fuzz-delegated gcc-analyzer 32bit' }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install tools on Linux
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y clang libclang-rt-18-dev pkg-config python3 cmake meson ninja-build
@@ -76,7 +76,7 @@ jobs:
           STRICT_SKIPS: '1'
           ALLOW_SKIPS: ${{ matrix.allow }}
         run: sh tests/collect_evidence.sh "unix-native ${{ matrix.os }}" "$STRICTNUM_LEDGER" > "${{ runner.temp }}/evidence.txt"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: evidence-unix-${{ matrix.os }}
@@ -87,7 +87,7 @@ jobs:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # NOTE: gcc-multilib conflicts with the cross compilers installed by the
       # cross-targets job, so these must never share a runner.
       - name: Install multilib toolchain
@@ -107,7 +107,7 @@ jobs:
         env:
           STRICTNUM_LEDGER: ${{ runner.temp }}/ledger.txt
         run: sh tests/collect_evidence.sh linux-32-bit "$STRICTNUM_LEDGER" > "${{ runner.temp }}/evidence.txt"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: evidence-linux-32-bit
@@ -127,7 +127,7 @@ jobs:
           - { cc: gcc-14, cxx: g++-14, pkgs: 'gcc-14 g++-14', allow: 'fuzz-delegated 32bit' }
           - { cc: clang-15, cxx: clang++-15, pkgs: 'clang-15', allow: 'fuzz-delegated gcc-analyzer 32bit' }
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install compiler and tools
         run: sudo apt-get update && sudo apt-get install -y ${{ matrix.pkgs }} clang libclang-rt-18-dev pkg-config python3 cmake meson ninja-build
       - name: Run suite with ${{ matrix.cc }}
@@ -148,7 +148,7 @@ jobs:
           CXX: ${{ matrix.cxx }}
           STRICTNUM_LEDGER: ${{ runner.temp }}/ledger.txt
         run: sh tests/collect_evidence.sh "compiler-matrix ${{ matrix.cc }}" "$STRICTNUM_LEDGER" > "${{ runner.temp }}/evidence.txt"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: evidence-compiler-${{ matrix.cc }}
@@ -159,7 +159,7 @@ jobs:
     timeout-minutes: 10
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get update && sudo apt-get install -y tcc
       - name: Build and run strict, portable and vector suites with tcc
         run: |
@@ -175,7 +175,7 @@ jobs:
     timeout-minutes: 20
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # No gcc-multilib here: it conflicts with these cross compilers.
       - name: Install cross toolchains and qemu-user
         run: |
@@ -198,7 +198,7 @@ jobs:
           STRICTNUM_LEDGER: ${{ runner.temp }}/ledger.txt
           REQUIRE_CROSS: '1'
         run: sh tests/collect_evidence.sh cross-targets "$STRICTNUM_LEDGER" > "${{ runner.temp }}/evidence.txt"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: evidence-cross-targets
@@ -213,7 +213,7 @@ jobs:
       matrix:
         arch: [x64, x86]
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Locate Visual Studio and run MSVC tests
         shell: pwsh
         run: |
@@ -243,7 +243,7 @@ jobs:
             "cl             $banner",
             "stages         tests/run_windows.ps1 (C11 strict, portable, namespace, multi-TU, examples, C++14/17/20, vectors, install/relocation)"
           ) | Set-Content -Path "$env:RUNNER_TEMP\evidence.txt"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: evidence-windows-msvc-${{ matrix.arch }}
@@ -254,7 +254,7 @@ jobs:
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install CMake 3.15.7 with checksum verification
         run: |
           sudo apt-get update && sudo apt-get install -y pkg-config gcc-multilib libc6-dev-i386
@@ -278,7 +278,7 @@ jobs:
     timeout-minutes: 20
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Clang with libFuzzer
         run: sudo apt-get update && sudo apt-get install -y clang libclang-rt-18-dev
       - name: Compile semantic harness with warnings as errors and sanitizers
@@ -310,7 +310,7 @@ jobs:
       - name: Record evidence
         if: always()
         run: sh tests/collect_evidence.sh "semantic-fuzz seed=1 runs=250000" > "${{ runner.temp }}/evidence.txt"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: evidence-semantic-fuzz
@@ -323,7 +323,7 @@ jobs:
     timeout-minutes: 20
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install analyzers
         run: sudo apt-get update && sudo apt-get install -y clang clang-tidy cppcheck shellcheck gcc g++ python3
       - name: Run all gates (any finding or missing tool fails)
@@ -340,7 +340,7 @@ jobs:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Conan 2
         run: |
           python3 -m pip install --user conan==2.34.0
@@ -367,14 +367,14 @@ jobs:
     timeout-minutes: 20
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install gcc, g++ and gcovr
         run: sudo apt-get update && sudo apt-get install -y gcc g++ gcovr
       - name: Merged coverage across the configuration matrix
         env:
           STRICTNUM_COVERAGE_OUT: ${{ runner.temp }}/coverage
         run: sh tests/run_coverage.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: coverage-report
@@ -390,7 +390,7 @@ jobs:
     timeout-minutes: 60
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run mutants
         env:
           SAMPLE: ${{ github.event.inputs.mutation_sample }}
@@ -402,7 +402,7 @@ jobs:
           else
             python3 tests/mutate.py | tee "$RUNNER_TEMP/mutation.txt"
           fi
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: mutation-report
@@ -462,20 +462,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Release metadata is consistent (version everywhere, changelog, docs)
         run: STRICTNUM_RELEASE=1 sh tests/check_release_metadata.sh
       - name: Build assets (tarball, header, LICENSE, SHA256SUMS)
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then tag="$GITHUB_REF_NAME"; else tag=""; fi
           sh tests/make_release_assets.sh "$tag" dist
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: evidence-*
           path: evidence
       - name: Bundle evidence, release notes and checksums
         run: sh tests/build_release_bundle.sh dist evidence "$GITHUB_SHA" "$GITHUB_REPOSITORY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-dist
           path: dist/
@@ -492,7 +492,7 @@ jobs:
       id-token: write      # sign the build-provenance attestation
       attestations: write  # store it
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Tagged commit must be on main
@@ -510,7 +510,7 @@ jobs:
             exit 1
           fi
           echo "VERSION=${major}.${minor}.${patch}" >> "$GITHUB_ENV"
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-dist
           path: dist
