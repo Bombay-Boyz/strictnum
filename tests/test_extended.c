@@ -150,19 +150,19 @@ static void diff_##TN(void)                                                     
             char keep = buf[k];                                                  \
             T a = 0, b = 0, c = 0;                                               \
             size_t pa = 11u, pb = 11u, pc = 11u, ua = 1u, ub = 1u, uc = 1u;      \
-            sn_status ra, rb, rc, sa, sb, sc;                                    \
+            sn_status ra, rb, rc, s1, s2, s3;                                    \
             ra = sn_parse_##TN##_ex(buf, k, base, fl, &a, &pa);                  \
-            sa = sn_scan_##TN##_base(buf, k, base, &a, &ua);                     \
+            s1 = sn_scan_##TN##_base(buf, k, base, &a, &ua);                     \
             buf[k] = '7';                                                        \
             rb = sn_parse_##TN##_ex(buf, k, base, fl, &b, &pb);                  \
-            sb = sn_scan_##TN##_base(buf, k, base, &b, &ub);                     \
+            s2 = sn_scan_##TN##_base(buf, k, base, &b, &ub);                     \
             buf[k] = ' ';                                                        \
             rc = sn_parse_##TN##_ex(buf, k, base, fl, &c, &pc);                  \
-            sc = sn_scan_##TN##_base(buf, k, base, &c, &uc);                     \
+            s3 = sn_scan_##TN##_base(buf, k, base, &c, &uc);                     \
             buf[k] = keep;                                                       \
-            CHECK(ra == rb && rb == rc && sa == sb && sb == sc);                \
+            CHECK(ra == rb && rb == rc && s1 == s2 && s2 == s3);                \
             if (ra == SN_ERR_SYNTAX) CHECK(pa == pb && pb == pc);                \
-            if (sa == SN_OK) CHECK(ua == ub && ub == uc && a == b && b == c);    \
+            if (s1 == SN_OK) CHECK(ua == ub && ub == uc && a == b && b == c);    \
         }                                                                        \
         /* bounded parse: type range first, then [lo, hi] */                     \
         if (s_core == SN_OK) {                                                   \
@@ -334,6 +334,11 @@ static void test_range(void)
 }
 
 /* ---- platform types ----------------------------------------------------- */
+static void copy_str(char *dst, const char *src)
+{
+    memcpy(dst, src, strlen(src) + 1u);
+}
+
 static void fmt_ulong(char *buf, unsigned long v)
 {
     char rev[40];
@@ -373,7 +378,7 @@ static void test_native(void)
 
     /* maxima */
     fmt_ulong(buf, (unsigned long)~0UL);
-    strcpy(big, buf);
+    copy_str(big, buf);
     dec_add_one(big);
 #ifdef SN_HAVE_64
     /* unsigned long (32 or 64 bits) is fully supported */
@@ -383,14 +388,14 @@ static void test_native(void)
     CHECK(sn_parse_ulong(buf, strlen(buf), &ul) == SN_OK && ul == (unsigned long)~0UL);
     sz = 5u;
     fmt_ulong(buf, (unsigned long)(size_t)~(size_t)0);
-    strcpy(big, buf);
+    copy_str(big, buf);
     dec_add_one(big);
     CHECK(sn_parse_size_z(buf, &sz) == SN_OK && sz == (size_t)~(size_t)0);
     sz = 5u;
     CHECK(sn_parse_size_z(big, &sz) == SN_ERR_RANGE && sz == 5u);
 #endif
     fmt_ulong(buf, (unsigned long)UINT_MAX);
-    strcpy(big, buf);
+    copy_str(big, buf);
     dec_add_one(big);
     CHECK(sn_parse_uint_z(buf, &ui) == SN_OK && ui == UINT_MAX);
     ui = 5u;
@@ -399,7 +404,7 @@ static void test_native(void)
     /* signed limits */
     fmt_ulong(buf, (unsigned long)INT_MAX);
     CHECK(sn_parse_int_z(buf, &si) == SN_OK && si == INT_MAX);
-    strcpy(big, buf);
+    copy_str(big, buf);
     dec_add_one(big);
     si = 5;
     CHECK(sn_parse_int_z(big, &si) == SN_ERR_RANGE && si == 5);
@@ -417,7 +422,7 @@ static void test_native(void)
     if (TEST_HAVE_64 || sizeof(long) <= sizeof(sn_u32)) {
         fmt_ulong(buf, (unsigned long)LONG_MAX);
         CHECK(sn_parse_long_z(buf, &sl) == SN_OK && sl == LONG_MAX);
-        strcpy(big, buf);
+        copy_str(big, buf);
         dec_add_one(big);
         sl = 5L;
         CHECK(sn_parse_long_z(big, &sl) == SN_ERR_RANGE && sl == 5L);

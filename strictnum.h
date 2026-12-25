@@ -246,8 +246,21 @@ typedef uint64_t sn_u64;
 #      pragma GCC diagnostic push
 #      pragma GCC diagnostic ignored "-Wlong-long"
 #    endif
-#    if (defined(LLONG_MAX) && LLONG_MAX == 9223372036854775807LL) || \
-        (defined(__LONG_LONG_MAX__) && __LONG_LONG_MAX__ == 9223372036854775807LL)
+     /* Nested conditionals, and no `LL` literal in any expression that is
+      * evaluated: older GCC versions diagnose an `LL` constant in the
+      * preprocessor (including the one inside the builtin __LONG_LONG_MAX__)
+      * in C++98 mode even under the diagnostic pragma above, and tokens in a
+      * skipped group are not expanded. 2^63-1 shifted right by 62 is 1. */
+#    if defined(LLONG_MAX)
+#      if ((LLONG_MAX >> 31) >> 31) == 1
+#        define SN_DETAIL_LL_64 1
+#      endif
+#    elif !defined(__cplusplus) && defined(__LONG_LONG_MAX__)
+#      if ((__LONG_LONG_MAX__ >> 31) >> 31) == 1
+#        define SN_DETAIL_LL_64 1
+#      endif
+#    endif
+#    ifdef SN_DETAIL_LL_64
 #      if defined(__GNUC__) || defined(__clang__)
 __extension__ typedef long long          sn_i64;
 __extension__ typedef unsigned long long sn_u64;
@@ -256,6 +269,7 @@ typedef long long          sn_i64;
 typedef unsigned long long sn_u64;
 #      endif
 #      define SN_HAVE_64 1
+#      undef SN_DETAIL_LL_64
 #    else
 #      error "strictnum: long long is not a verified 64-bit type"
 #    endif
@@ -292,13 +306,9 @@ typedef sn_u32 strictnum_detail_umax;
 #  define SN_DETAIL_I64_MAX (SN_DETAIL_U64_MAX >> 1)
 #endif
 
-/* Largest value of a native unsigned type T, clamped to what the accumulator
- * can hold (so with STRICTNUM_NO_64 a 64-bit size_t accepts at most 2^32-1).
- * The mask-and-cast form keeps types narrower than int correct. */
-#define SN_DETAIL_NATIVE_U_MAX(T) \
-    ((sizeof(T) >= sizeof(strictnum_detail_umax)) \
-         ? SN_DETAIL_CAST(strictnum_detail_umax, ~SN_DETAIL_CAST(strictnum_detail_umax, 0)) \
-         : SN_DETAIL_CAST(strictnum_detail_umax, SN_DETAIL_CAST(T, ~SN_DETAIL_CAST(T, 0))))
+/* Largest value of a native unsigned type T: see strictnum_detail_bytes_max()
+ * in the implementation below. */
+#define SN_DETAIL_NATIVE_U_MAX(T) strictnum_detail_bytes_max(sizeof(T))
 #define SN_DETAIL_NATIVE_S_MAX(UT) (SN_DETAIL_NATIVE_U_MAX(UT) >> 1)
 
 /* ------------------------------------------------------------------------
@@ -463,6 +473,20 @@ SN_DETAIL_FN size_t strictnum_detail_zlen(const char *s)
     return n;
 }
 
+/* Largest value of an unsigned type that is `bytes` bytes wide, clamped to what
+ * the accumulator can hold (so with STRICTNUM_NO_64 a 64-bit size_t accepts at
+ * most 2^32-1). Computed with a loop rather than with constant casts: some
+ * compilers (MSVC C4310) diagnose truncating casts of constants, and this form
+ * is correct for any width up to the accumulator's. CHAR_BIT == 8 is enforced
+ * above. */
+SN_DETAIL_FN strictnum_detail_umax strictnum_detail_bytes_max(size_t bytes)
+{
+    strictnum_detail_umax v = 0;
+    size_t i;
+    for (i = 0; i < bytes && i < sizeof(strictnum_detail_umax); ++i)
+        v = (v << 8) | 0xFFu;
+    return v;
+}
 /* Scans the digits of s as `base`. With z == 0 the input is s[0..n); with
  * z != 0 it is the NUL-terminated string s and n is ignored (one pass: the
  * terminator is found while scanning). Succeeds only if every byte is a valid
