@@ -348,6 +348,19 @@ static void fmt_ulong(char *buf, unsigned long v)
     *buf = '\0';
 }
 
+#ifdef SN_HAVE_64
+/* Same, for a size_t: on LLP64 platforms (64-bit Windows) size_t is wider than
+ * unsigned long, so a size_t must never be squeezed through fmt_ulong. */
+static void fmt_size(char *buf, size_t v)
+{
+    char rev[40];
+    size_t c = 0;
+    do { rev[c++] = (char)('0' + (int)(v % 10u)); v /= 10u; } while (v != 0u);
+    while (c != 0) *buf++ = rev[--c];
+    *buf = '\0';
+}
+#endif
+
 /* Adds one to a non-negative decimal string in place (may grow by one digit). */
 static void dec_add_one(char *s)
 {
@@ -387,7 +400,7 @@ static void test_native(void)
     CHECK(sn_parse_ulong_z(big, &ul) == SN_ERR_RANGE && ul == 5UL);
     CHECK(sn_parse_ulong(buf, strlen(buf), &ul) == SN_OK && ul == (unsigned long)~0UL);
     sz = 5u;
-    fmt_ulong(buf, (unsigned long)(size_t)~(size_t)0);
+    fmt_size(buf, (size_t)~(size_t)0);
     copy_str(big, buf);
     dec_add_one(big);
     CHECK(sn_parse_size_z(buf, &sz) == SN_OK && sz == (size_t)~(size_t)0);
