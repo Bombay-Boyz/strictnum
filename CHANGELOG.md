@@ -11,6 +11,11 @@ the installed layout has a **Migration** note.
 No change to what any existing function accepts, rejects or returns: every
 addition is a new name or an opt-in, and the full vector suite passes unchanged.
 
+### Testing
+
+- **Added: stress suite** in `tests/stress/`, run by `.github/workflows/stress.yml`
+  (see `docs/TESTING.md`). No library code changed.
+
 ### Library
 
 - **Added: bounded parsing.** `sn_parse_<T>_range`, `_base_range`, `_range_z` and

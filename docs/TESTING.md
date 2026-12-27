@@ -42,6 +42,34 @@ on the native Unix matrix.
 A local skip is not evidence that a platform passed. The corresponding CI job
 must run before claiming that target is verified.
 
+## Stress suite
+
+`tests/stress/` complements the driver above. Run it on every change:
+
+```sh
+sh tests/stress/run_stress.sh quick
+sh tests/stress/run_stress.sh full
+```
+
+`.github/workflows/stress.yml` runs it on each push and pull request, and runs
+`full` nightly. To run it before every local push, put the `quick` command in
+`.git/hooks/pre-push` and make that file executable.
+
+It covers a differential test against a separately written model of the
+grammar, guard-page and sanitizer memory checks, threads and signal handlers,
+C and C++ standard modes, required compile failures, object-file symbol checks,
+CBMC proofs, and (in `full`) fuzzing and planted-bug checks. A new public
+function with no test fails the `tools` part.
+
+It needs a POSIX system. GCC, G++, Clang, Clang++, multilib, TCC, Valgrind,
+CBMC, binutils and Python 3 are used when present; a missing tool is listed as
+skipped, and fails the run with `STRICT_SKIPS=1`.
+
+Limits: a passing run is not a proof of correctness. The CBMC proofs cover only
+the strict `_base` and `_base_z` parsers for `i8`, `u8`, `i16` and `u16`, up to
+10 bytes in base 2 and 6 bytes in bases 10, 16 and 36 (`quick`: base 16 only).
+The suite does not run on MSVC, macOS, big-endian or EBCDIC targets.
+
 ## The additive API
 
 `tests/test_extended.c` covers everything beyond the 32 strict parsers:

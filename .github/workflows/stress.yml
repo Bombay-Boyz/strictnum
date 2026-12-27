@@ -1,0 +1,47 @@
+name: strictnum stress suite
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  stress:
+    name: ${{ matrix.part }} ${{ matrix.cc }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: cc, cc: gcc }
+          - { part: cc, cc: clang }
+          - { part: cxx }
+          - { part: tools }
+          - { part: proof }
+          - { part: extra }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc g++ gcc-multilib g++-multilib clang libclang-rt-18-dev tcc valgrind cbmc python3
+          # ThreadSanitizer can fail to map memory with high ASLR entropy.
+          sudo sysctl vm.mmap_rnd_bits=28
+      - name: Run stress suite
+        env:
+          STRICT_SKIPS: '1'
+          STRESS_PART: ${{ matrix.part }}
+          STRESS_CCS: ${{ matrix.cc }}
+          # Pull requests and pushes run quick; nightly, tags and manual runs run full.
+          MODE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || matrix.part == 'extra') && 'full' || 'quick' }}
+        run: sh tests/stress/run_stress.sh "$MODE"
