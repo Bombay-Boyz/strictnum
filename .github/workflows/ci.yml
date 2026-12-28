@@ -57,8 +57,11 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           brew list pkgconf >/dev/null 2>&1 || brew install pkgconf
-          brew list meson >/dev/null 2>&1 || brew install meson
-          brew list ninja >/dev/null 2>&1 || brew install ninja
+          # meson and ninja come from prebuilt PyPI wheels. Installing them with
+          # Homebrew ran past the job's time limit on the Intel runner.
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --only-binary=:all: meson==1.9.1 ninja==1.13.0
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
       - name: Run native test matrix
         shell: bash
         env:
