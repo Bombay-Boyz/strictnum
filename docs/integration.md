@@ -172,11 +172,12 @@ manual step performed after a tagged release; the procedure is in
 ## Why the header-only model is the default
 
 The header-only model duplicates each used entry point once per translation
-unit that uses it. Measured with GCC 13 on x86-64 (`tests/measure_code_size.sh`),
-one translation unit calling `sn_parse_u32_z` costs about 209 bytes of `.text`
-at `-Os` and 257 bytes at `-O2`; a ten-translation-unit program therefore
-carries about 2 KB (`-Os`) to 2.5 KB (`-O2`) in total. That is too small to
-justify making a compiled library the default. The one audience a header cannot
-serve, foreign-language bindings, has the optional `ffi/` library (section 8).
+unit that uses it. Measured with GCC 13 on x86-64
+(`tests/measure_code_size.sh`), one translation unit calling `sn_parse_u32_z`
+costs about 461 bytes at `-Os` and 518 bytes at `-O2`, including a 256-byte
+digit table; a ten-translation-unit program therefore carries about 4.6 KB
+(`-Os`) to 5.2 KB (`-O2`) in total. That is still too small to justify making a
+compiled library the default. The one audience a header cannot serve,
+foreign-language bindings, has the optional `ffi/` library (section 8).
 If you measure a real program where header-only code size matters, open an
 issue with the numbers.

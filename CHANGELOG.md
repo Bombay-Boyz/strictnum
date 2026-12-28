@@ -18,6 +18,10 @@ addition is a new name or an opt-in, and the full vector suite passes unchanged.
 
 ### Library
 
+- **Faster parsing, same behaviour.** The overflow test now branches
+  predictably, and ASCII digits are decoded with a lookup table. The table
+  makes each translation unit that parses somewhat larger.
+
 - **Added: bounded parsing.** `sn_parse_<T>_range`, `_base_range`, `_range_z` and
   `_base_range_z` parse and require the value to lie in an inclusive `[lo, hi]`;
   a value outside it is `SN_ERR_RANGE`, `lo > hi` is `SN_ERR_ARG`.
