@@ -431,6 +431,27 @@ SN_DETAIL_FN const char *sn_status_string(sn_status st)
  * character sets, so other sets (e.g. EBCDIC) take the table path. */
 SN_DETAIL_FN int strictnum_detail_digit(unsigned c)
 {
+#if !defined(STRICTNUM_TEST_FORCE_NONASCII_DIGITS) && ('A' == 65) && ('a' == 97) && ('0' == 48)
+    static const signed char t[256] = {
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+         0,  1,  2,  3,  4,  5,  6,  7,  8,  9, -1, -1, -1, -1, -1, -1,
+        -1, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+        25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, -1, -1, -1, -1, -1,
+        -1, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+        25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1
+    };
+    return t[c & 0xFFu];
+#else
     if (c >= SN_DETAIL_CAST(unsigned, '0') && c <= SN_DETAIL_CAST(unsigned, '9'))
         return SN_DETAIL_CAST(int, c - SN_DETAIL_CAST(unsigned, '0'));
 #if !defined(STRICTNUM_TEST_FORCE_NONASCII_DIGITS) && ('z' - 'a' == 25) && ('Z' - 'A' == 25)
@@ -450,6 +471,7 @@ SN_DETAIL_FN int strictnum_detail_digit(unsigned c)
         }
         return -1;
     }
+#endif
 #endif
 }
 
@@ -518,12 +540,14 @@ SN_DETAIL_FN sn_status strictnum_detail_scan(const char *s, size_t n, int z, uns
         d = strictnum_detail_digit(SN_DETAIL_CAST(unsigned char, s[i]));
         if (d < 0 || SN_DETAIL_CAST(unsigned, d) >= base)
             return SN_ERR_SYNTAX;
-        if (!overflow) {
-            if (acc > cutoff || (acc == cutoff && SN_DETAIL_CAST(unsigned, d) > cutlim))
-                overflow = 1;
-            else
-                acc = acc * b + SN_DETAIL_CAST(strictnum_detail_umax, d);
-        }
+        /* The first test is almost always true, so it predicts well; the
+         * digit-dependent test is reached only at the overflow boundary. */
+        if (acc < cutoff)
+            acc = acc * b + SN_DETAIL_CAST(strictnum_detail_umax, d);
+        else if (!overflow && acc == cutoff && SN_DETAIL_CAST(unsigned, d) <= cutlim)
+            acc = acc * b + SN_DETAIL_CAST(strictnum_detail_umax, d);
+        else
+            overflow = 1;
         ++i;
     }
     if (overflow)
@@ -885,12 +909,12 @@ SN_DETAIL_FN sn_status strictnum_detail_scan_ex(const char *s, size_t n, unsigne
         const int d = strictnum_detail_digit(SN_DETAIL_CAST(unsigned char, s[i]));
         if (d < 0 || SN_DETAIL_CAST(unsigned, d) >= base)
             break;
-        if (!overflow) {
-            if (acc > cutoff || (acc == cutoff && SN_DETAIL_CAST(unsigned, d) > cutlim))
-                overflow = 1;
-            else
-                acc = acc * b + SN_DETAIL_CAST(strictnum_detail_umax, d);
-        }
+        if (acc < cutoff)
+            acc = acc * b + SN_DETAIL_CAST(strictnum_detail_umax, d);
+        else if (!overflow && acc == cutoff && SN_DETAIL_CAST(unsigned, d) <= cutlim)
+            acc = acc * b + SN_DETAIL_CAST(strictnum_detail_umax, d);
+        else
+            overflow = 1;
     }
     if (i == ds) {
         *errpos = i;
