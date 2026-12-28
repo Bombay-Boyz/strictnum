@@ -542,9 +542,8 @@ SN_DETAIL_FN sn_status strictnum_detail_scan(const char *s, size_t n, int z, uns
             return SN_ERR_SYNTAX;
         /* The first test is almost always true, so it predicts well; the
          * digit-dependent test is reached only at the overflow boundary. */
-        if (acc < cutoff)
-            acc = acc * b + SN_DETAIL_CAST(strictnum_detail_umax, d);
-        else if (!overflow && acc == cutoff && SN_DETAIL_CAST(unsigned, d) <= cutlim)
+        if (acc < cutoff ||
+            (!overflow && acc == cutoff && SN_DETAIL_CAST(unsigned, d) <= cutlim))
             acc = acc * b + SN_DETAIL_CAST(strictnum_detail_umax, d);
         else
             overflow = 1;
@@ -909,9 +908,8 @@ SN_DETAIL_FN sn_status strictnum_detail_scan_ex(const char *s, size_t n, unsigne
         const int d = strictnum_detail_digit(SN_DETAIL_CAST(unsigned char, s[i]));
         if (d < 0 || SN_DETAIL_CAST(unsigned, d) >= base)
             break;
-        if (acc < cutoff)
-            acc = acc * b + SN_DETAIL_CAST(strictnum_detail_umax, d);
-        else if (!overflow && acc == cutoff && SN_DETAIL_CAST(unsigned, d) <= cutlim)
+        if (acc < cutoff ||
+            (!overflow && acc == cutoff && SN_DETAIL_CAST(unsigned, d) <= cutlim))
             acc = acc * b + SN_DETAIL_CAST(strictnum_detail_umax, d);
         else
             overflow = 1;

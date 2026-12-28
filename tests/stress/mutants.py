@@ -9,8 +9,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 HERE = os.path.join(ROOT, "tests", "stress")
 CC = os.environ.get("CC", "cc")
 M = [  # (name, exact text in strictnum.h, replacement)
-    ("overflow off-by-one", "acc == cutoff && SN_DETAIL_CAST(unsigned, d) <= cutlim)\n            acc = acc * b + SN_DETAIL_CAST(strictnum_detail_umax, d);\n        else\n            overflow = 1;\n        ++i;",
-     "acc == cutoff && SN_DETAIL_CAST(unsigned, d) < cutlim)\n            acc = acc * b + SN_DETAIL_CAST(strictnum_detail_umax, d);\n        else\n            overflow = 1;\n        ++i;"),
+    ("overflow off-by-one", "SN_DETAIL_CAST(unsigned, d) <= cutlim))\n            acc = acc * b + SN_DETAIL_CAST(strictnum_detail_umax, d);\n        else\n            overflow = 1;\n        ++i;",
+     "SN_DETAIL_CAST(unsigned, d) < cutlim))\n            acc = acc * b + SN_DETAIL_CAST(strictnum_detail_umax, d);\n        else\n            overflow = 1;\n        ++i;"),
     ("negative limit", "is_neg ? posmax + 1u : posmax", "posmax"),
     ("range hides syntax", "            overflow = 1;\n        ++i;", "            return SN_ERR_RANGE;\n        ++i;"),
     ("base 36 rejected", "base < 2u || base > 36u ||", "base < 2u || base > 35u ||"),
